@@ -75,7 +75,7 @@ class AuditLog(Base):
     severity   = Column(String(16), default="info")  # info | warning | critical
     message    = Column(Text, nullable=False)
     ip_address = Column(String(64), nullable=True)
-    metadata   = Column(Text, nullable=True)          # JSON string for extra context
+    event_metadata   = Column(Text, nullable=True)          # JSON string for extra context
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     user = relationship("User", back_populates="audit_logs")

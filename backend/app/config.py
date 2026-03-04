@@ -1,6 +1,6 @@
 # config.py — Centralised settings loaded from environment / .env file
-# All tuneable constants live here. Never hard-code values in routes or services.
-
+from typing import Union
+from pydantic import field_validator
 from pydantic_settings import BaseSettings
 from functools import lru_cache
 
@@ -31,9 +31,24 @@ class Settings(BaseSettings):
     # ── CORS ──────────────────────────────────────────────────────────────────
     ALLOWED_ORIGINS: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
 
+    @field_validator("ALLOWED_ORIGINS", mode="before")
+    @classmethod
+    def assemble_cors_origins(cls, v: Union[str, list[str]]) -> list[str]:
+        """
+        Parses a comma-separated string into a list of strings.
+        Example in .env: ALLOWED_ORIGINS=http://localhost:3000,http://127.0.0.1:3000
+        """
+        if isinstance(v, str) and not v.startswith("["):
+            return [i.strip() for i in v.split(",")]
+        elif isinstance(v, (list, str)):
+            return v
+        raise ValueError(v)
+
     class Config:
         env_file = ".env"
         env_file_encoding = "utf-8"
+        # Optional: Makes sure env variables take priority over defaults
+        extra = "ignore" 
 
 
 @lru_cache()

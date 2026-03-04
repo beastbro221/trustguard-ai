@@ -13,11 +13,16 @@ from app.config import settings
 from app.database import get_db
 from app.models.user import User, UserRole
 
+
+# ── Password hashing ──────────────────────────────────────────────────────────
+
 # ── Password hashing ──────────────────────────────────────────────────────────
 _pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
+
 def hash_password(plain: str) -> str:
     return _pwd_context.hash(plain)
+
 
 def verify_password(plain: str, hashed: str) -> bool:
     return _pwd_context.verify(plain, hashed)
