@@ -1,4 +1,6 @@
+# -----------------
 # Python
+# -----------------
 __pycache__/
 *.py[cod]
 *.so
@@ -10,24 +12,43 @@ dist/
 build/
 .pytest_cache/
 .coverage
+
+# Databases
 *.db
 *.sqlite3
 
-# Secrets
+# -----------------
+# Secrets / Env
+# -----------------
 .env
 !.env.example
 
-# Node
+# -----------------
+# Node / React
+# -----------------
 node_modules/
-/frontend/build/
+frontend/node_modules/
+frontend/build/
+
 npm-debug.log*
 .eslintcache
 
-# IDE
+# -----------------
+# IDE / OS files
+# -----------------
 .idea/
 .vscode/
 *.swp
 .DS_Store
+Thumbs.db
 
+# -----------------
 # Docker
+# -----------------
 .dockerignore
+
+# -----------------
+# Python cache folders
+# -----------------
+backend/**/__pycache__/
+frontend/**/__pycache__/
