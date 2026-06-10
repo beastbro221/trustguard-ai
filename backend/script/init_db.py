@@ -1,53 +1,62 @@
 #!/usr/bin/env python3
 """
-scripts/init_db.py — One-shot database initialisation.
+scripts/init_db.py — Create PostgreSQL tables and seed the demo user.
 
-What it does:
-  1. Creates all tables from SQLAlchemy metadata (safe to re-run — won't drop data).
-  2. Seeds the demo user (admin / password123).
-  3. Writes an initial SYSTEM_INIT audit marker to the users table for tracing.
+Requires PostgreSQL to be running and DATABASE_URL to be set in .env.
 
-Run from the backend/ directory (with venv active):
+Run from the backend/ directory (venv active):
     python scripts/init_db.py
 """
 
-import sys
 import os
+import sys
+import time
 
-# Make the app package importable when run from scripts/
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from sqlalchemy import text
+from sqlalchemy.exc import OperationalError
+
 from app.config import settings
-from app.database import Base, engine, SessionLocal
-from app.models.user import User  # noqa: F401 — must be imported so Base sees it
-from app.utils.security import hash_password  # reuse the same bcrypt helper
+from app.database import Base, SessionLocal, engine
+from app.models.user import User  # noqa — registers model with Base
+from app.utils.security import hash_password
 
-
-# ── Demo users to seed ────────────────────────────────────────────────────────
 SEED_USERS = [
-    {
-        "username": "admin",
-        "email":    "admin@trustguard.ai",
-        "password": "password123",
-    },
+    {"username": "admin", "email": "admin@trustguard.ai", "password": "password123"},
 ]
 
 
-# ── Steps ─────────────────────────────────────────────────────────────────────
+def wait_for_postgres(retries: int = 15, delay: float = 2.0):
+    """Poll until PostgreSQL accepts connections."""
+    print(f"  Connecting to: {settings.DATABASE_URL}")
+    for attempt in range(1, retries + 1):
+        try:
+            with engine.connect() as conn:
+                conn.execute(text("SELECT 1"))
+            print("  PostgreSQL is ready.")
+            return
+        except OperationalError:
+            if attempt == retries:
+                print(f"\n  ERROR: Could not connect after {retries} attempts.")
+                print("  Check that PostgreSQL is running and DATABASE_URL is correct.\n")
+                sys.exit(1)
+            print(f"  Waiting for PostgreSQL... ({attempt}/{retries})")
+            time.sleep(delay)
+
 
 def create_tables():
-    print("  Creating database tables...")
+    print("\n  Creating tables...")
     Base.metadata.create_all(bind=engine)
     print("  Tables ready.")
 
 
-def seed_users(db):
-    print("\n  Seeding demo users...")
-    created = 0
+def seed(db):
+    print("\n  Seeding users...")
+    count = 0
     for u in SEED_USERS:
-        exists = db.query(User).filter(User.username == u["username"]).first()
-        if exists:
-            print(f"    '{u['username']}' already exists — skipping.")
+        if db.query(User).filter(User.username == u["username"]).first():
+            print(f"    '{u['username']}' already exists — skipped.")
             continue
         db.add(User(
             username        = u["username"],
@@ -55,32 +64,27 @@ def seed_users(db):
             hashed_password = hash_password(u["password"]),
             is_active       = True,
         ))
-        created += 1
-        print(f"    Created user: {u['username']}")
+        count += 1
+        print(f"    Created: {u['username']}")
     db.commit()
-    if created:
-        print(f"  {created} user(s) created.")
-    else:
-        print("  No new users needed.")
+    print(f"  {count} user(s) added.")
+
 
 def main():
-    print(f"\nTrustGuard AI — Database Initialisation")
-    print(f"Database : {settings.DATABASE_URL}")
-    print(f"{'-' * 45}")
+    print("\nTrustGuard AI — PostgreSQL Initialisation")
+    print("=" * 45)
 
+    wait_for_postgres()
     create_tables()
 
     db = SessionLocal()
     try:
-        seed_users(db)
+        seed(db)
     finally:
         db.close()
 
-    print(f"\n{'='*45}")
-    print("  Initialisation complete!")
-    print("\n  Start the server:")
-    print("    uvicorn app.main:app --reload")
-    print(f"{'='*45}\n")
+    print("\n  Done! Start the server:")
+    print("  uvicorn app.main:app --reload\n")
 
 
 if __name__ == "__main__":

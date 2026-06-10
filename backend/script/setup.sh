@@ -25,7 +25,7 @@ if [ ! -d "venv" ]; then
 else
     echo "  Already exists."
 fi
-source venv/bin/activate
+source venv/Scripts/activate
 
 # 3. Dependencies
 echo ""
@@ -46,14 +46,14 @@ fi
 # 5. Init DB
 echo ""
 echo "[5/5] Initialising database..."
-python scripts/init_db.py
+python script/init_db.py
 
 echo ""
 echo "========================================"
 echo "  Setup complete!"
 echo ""
 echo "  Start server:"
-echo "    source venv/bin/activate"
+echo "    source venv/script/activate"
 echo "    uvicorn app.main:app --reload"
 echo ""
 echo "  API docs: http://localhost:8000/docs"

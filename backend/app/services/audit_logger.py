@@ -55,7 +55,7 @@ def log_event(
         severity   = severity,
         message    = message,
         ip_address = ip_address,
-        metadata   = json.dumps(extra) if extra else None,
+        event_metadata = json.dumps(extra) if extra else None,
     )
     db.add(entry)
     db.commit()

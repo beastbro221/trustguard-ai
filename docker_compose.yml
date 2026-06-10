@@ -1,6 +1,36 @@
 version: "3.9"
 
+# TrustGuard AI — Docker Compose (PostgreSQL)
+#
+# Start:        docker-compose up --build
+# Stop:         docker-compose down
+# Wipe DB data: docker-compose down -v
+# Logs:         docker-compose logs -f backend
+
 services:
+
+  # ── PostgreSQL 16 ──────────────────────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    container_name: trustguard-postgres
+    environment:
+      POSTGRES_USER:     trustguard_user
+      POSTGRES_PASSWORD: trustguard_pass
+      POSTGRES_DB:       trustguard_db
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"          # expose so you can connect from DBeaver / psql / pgAdmin
+    restart: unless-stopped
+    networks:
+      - tg-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U trustguard_user -d trustguard_db"]
+      interval: 5s
+      timeout:  5s
+      retries:  10
+
+  # ── FastAPI Backend ─────────────────────────────────────────────────────────
   backend:
     build:
       context:    ./backend
@@ -8,19 +38,24 @@ services:
     container_name: trustguard-backend
     ports:
       - "8000:8000"
+    environment:
+      # Override DATABASE_URL — "postgres" is the Docker DNS name for the service above
+      DATABASE_URL: postgresql+psycopg://trustguard_user:trustguard_pass@postgres:5432/trustguard_db
     env_file:
       - ./backend/.env
-    volumes:
-      - trustguard_db:/app
+    depends_on:
+      postgres:
+        condition: service_healthy    # wait for pg_isready to pass before starting
     restart: unless-stopped
     networks:
       - tg-net
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
-      interval: 30s
-      timeout:  10s
-      retries:  3
+      interval: 10s
+      timeout:  5s
+      retries:  5
 
+  # ── React Frontend ──────────────────────────────────────────────────────────
   frontend:
     build:
       context:    ./frontend
@@ -29,14 +64,17 @@ services:
     ports:
       - "3000:80"
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
     restart: unless-stopped
     networks:
       - tg-net
 
+# ── Persistent PostgreSQL volume ───────────────────────────────────────────────
 volumes:
-  trustguard_db:
+  postgres_data:
 
+# ── Internal network ───────────────────────────────────────────────────────────
 networks:
   tg-net:
     driver: bridge

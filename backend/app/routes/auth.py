@@ -1,31 +1,19 @@
-# routes/auth.py — Authentication: login, logout, and current-user endpoints.
-#
-# Flow:
-#   1. Validate credentials
-#   2. Check multi-feature anomaly context (hour, failed attempts, IP)
-#   3. Assign initial trust score with any applicable penalties
-#   4. Create ActiveSession record
-#   5. Issue signed JWT
+# routes/auth.py — Login, register, and /me endpoints.
+# Uses PyJWT (import jwt) — replaces python-jose.
 
-from datetime import datetime, timezone
-from typing import Optional
+from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
-from pydantic import BaseModel, EmailStr
+import jwt
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.database import get_db
-from app.models.user import ActiveSession, User, UserRole
-from app.services.anomaly_model import LoginContext, score_anomaly
-from app.services.audit_logger import EventType, log_event
-from app.services.risk_engine import apply_penalty, build_assessment
-from app.utils.security import (
-    create_access_token,
-    get_current_user,
-    hash_password,
-    verify_password,
-)
+from app.models.user import User
+from app.services.anomaly_model import is_anomalous_login
+from app.services.risk_engine import apply_anomaly_penalty, build_trust_response
+from app.utils.security import hash_password, verify_password
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
@@ -41,191 +29,124 @@ class RegisterRequest(BaseModel):
     username: str
     email: str
     password: str
-    role: Optional[UserRole] = UserRole.user
 
 
-class LoginResponse(BaseModel):
-    access_token:     str
-    token_type:       str
-    username:         str
-    role:             str
-    trust_score:      float
-    risk_level:       str
-    anomaly_detected: bool
+class TokenResponse(BaseModel):
+    access_token:       str
+    token_type:         str
+    username:           str
+    trust_score:        int
+    risk_level:         str
+    anomaly_detected:   bool
     session_terminated: bool
-    access_policy:    str
+    access_policy:      str
 
 
-# ── Helpers ───────────────────────────────────────────────────────────────────
+# ── Helper ────────────────────────────────────────────────────────────────────
 
-def _get_client_ip(request: Request) -> str:
-    forwarded = request.headers.get("X-Forwarded-For")
-    return forwarded.split(",")[0].strip() if forwarded else (request.client.host if request.client else "unknown")
-
-
-# ── Seed users (bootstrapped on startup) ─────────────────────────────────────
-
-def seed_users(db: Session):
-    """Create default users if the DB is empty. Remove in production."""
-    defaults = [
-        {"username": "admin",   "email": "admin@trustguard.ai",   "password": "Admin123!",    "role": UserRole.admin},
-        {"username": "analyst", "email": "analyst@trustguard.ai", "password": "Analyst123!",  "role": UserRole.analyst},
-        {"username": "user",    "email": "user@trustguard.ai",    "password": "User123!",     "role": UserRole.user},
-    ]
-    for d in defaults:
-        if not db.query(User).filter(User.username == d["username"]).first():
-            db.add(User(
-                username        = d["username"],
-                email           = d["email"],
-                hashed_password = hash_password(d["password"]),
-                role            = d["role"],
-            ))
-    db.commit()
+def _create_token(data: dict) -> str:
+    """Sign and return a JWT string using PyJWT."""
+    payload = data.copy()
+    payload["exp"] = datetime.now(timezone.utc) + timedelta(
+        minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES
+    )
+    # PyJWT.encode() always returns a str in v2+
+    return jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
 
 
 # ── Endpoints ─────────────────────────────────────────────────────────────────
 
-@router.post("/login", response_model=LoginResponse)
-def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)):
+@router.post("/login", response_model=TokenResponse)
+def login(payload: LoginRequest, db: Session = Depends(get_db)):
     """
-    Authenticate a user and issue a JWT with initial trust assessment.
+    Authenticate and issue a JWT with initial trust assessment.
+    Steps:
+      1. Verify credentials against the database.
+      2. Run the current UTC hour through the Isolation Forest.
+      3. Calculate initial trust score (apply anomaly penalty if flagged).
+      4. Return signed JWT + full trust assessment.
     """
-    client_ip = _get_client_ip(request)
     user = db.query(User).filter(User.username == payload.username).first()
 
-    # ── Credential check ─────────────────────────────────────────────────────
     if not user or not verify_password(payload.password, user.hashed_password):
-        # Record failed attempt
-        if user:
-            user.failed_attempts += 1
-            db.commit()
-        log_event(db, EventType.LOGIN_FAILED,
-                  f"Failed login for '{payload.username}'",
-                  severity="warning", ip_address=client_ip)
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,
-                            detail="Invalid username or password")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid username or password",
+        )
 
     if not user.is_active:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account is disabled")
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Account is disabled",
+        )
 
-    # ── Build anomaly context ─────────────────────────────────────────────────
+    # Anomaly detection on login hour
     current_hour = datetime.now(timezone.utc).hour
-    ip_changed   = 1 if (user.last_ip and user.last_ip != client_ip) else 0
-    ctx = LoginContext(
-        login_hour      = current_hour,
-        failed_attempts = min(user.failed_attempts, 5),
-        ip_changed      = ip_changed,
-        request_rate    = 10.0,  # baseline at login
-    )
-    is_anomalous, anomaly_score = score_anomaly(ctx)
+    anomaly = is_anomalous_login(current_hour)
 
-    # ── Trust score calculation ───────────────────────────────────────────────
-    score = float(settings.INITIAL_TRUST_SCORE)
-    if is_anomalous:
-        score = apply_penalty(score, settings.ANOMALY_PENALTY)
-    if ip_changed:
-        score = apply_penalty(score, settings.IP_CHANGE_PENALTY)
-    if user.failed_attempts > 0:
-        score = apply_penalty(score, min(user.failed_attempts * settings.FAILED_LOGIN_PENALTY, 30))
+    # Trust score
+    score = settings.INITIAL_TRUST_SCORE
+    if anomaly:
+        score = apply_anomaly_penalty(score)
 
-    # ── Reset failed attempts after successful login ───────────────────────────
-    user.failed_attempts = 0
-    user.last_ip         = client_ip
-    user.last_login      = datetime.now(timezone.utc)
+    # Update last login timestamp
+    user.last_login = datetime.now(timezone.utc)
     db.commit()
 
-    # ── Issue JWT ─────────────────────────────────────────────────────────────
-    token = create_access_token({"sub": user.username, "role": user.role.value})
-    claims = {"sub": user.username}  # minimal — jti embedded by create_access_token
+    token      = _create_token({"sub": user.username, "trust_score": score})
+    assessment = build_trust_response(score, anomaly_detected=anomaly)
 
-    # Extract jti from the token to link session record
-    from app.utils.security import decode_token
-    decoded = decode_token(token)
-    jti = decoded.get("jti", "")
-
-    # ── Persist active session ────────────────────────────────────────────────
-    session = ActiveSession(
-        user_id      = user.id,
-        token_jti    = jti,
-        trust_score  = score,
-        risk_level   = build_assessment(score)["risk_level"],
-        ip_address   = client_ip,
-        anomaly_count = 1 if is_anomalous else 0,
-    )
-    db.add(session)
-    db.commit()
-
-    # ── Audit log ─────────────────────────────────────────────────────────────
-    log_event(db, EventType.LOGIN_SUCCESS,
-              f"User '{user.username}' authenticated. Score={score:.0f}",
-              user_id=user.id, ip_address=client_ip,
-              extra={"anomaly": is_anomalous, "score": score})
-    if is_anomalous:
-        log_event(db, EventType.ANOMALY_DETECTED,
-                  f"Anomaly at login for '{user.username}' (hour={current_hour}, ip_change={ip_changed})",
-                  severity="warning", user_id=user.id, ip_address=client_ip,
-                  extra={"anomaly_score": anomaly_score})
-
-    assessment = build_assessment(score, is_anomalous, anomaly_score)
-    return LoginResponse(
-        access_token      = token,
-        token_type        = "bearer",
-        username          = user.username,
-        role              = user.role.value,
-        **{k: assessment[k] for k in ["trust_score", "risk_level", "session_terminated",
-                                       "anomaly_detected", "access_policy"]},
+    return TokenResponse(
+        access_token = token,
+        token_type   = "bearer",
+        username     = user.username,
+        **assessment,
     )
 
 
-@router.post("/logout")
-def logout(
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-):
-    """Deactivate all sessions for the current user."""
-    db.query(ActiveSession).filter(
-        ActiveSession.user_id == current_user.id,
-        ActiveSession.is_active == True
-    ).update({"is_active": False})
-    db.commit()
-    log_event(db, EventType.LOGOUT, f"User '{current_user.username}' logged out",
-              user_id=current_user.id)
-    return {"message": "Logged out successfully"}
-
-
-@router.get("/me")
-def get_me(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """Return the authenticated user's profile and active session state."""
-    session = db.query(ActiveSession).filter(
-        ActiveSession.user_id == current_user.id,
-        ActiveSession.is_active == True
-    ).order_by(ActiveSession.created_at.desc()).first()
-
-    return {
-        "id":          current_user.id,
-        "username":    current_user.username,
-        "email":       current_user.email,
-        "role":        current_user.role.value,
-        "trust_score": session.trust_score if session else 0,
-        "risk_level":  session.risk_level if session else "Unknown",
-        "last_login":  current_user.last_login.isoformat() if current_user.last_login else None,
-    }
-
-
-@router.post("/register")
+@router.post("/register", status_code=status.HTTP_201_CREATED)
 def register(payload: RegisterRequest, db: Session = Depends(get_db)):
-    """Register a new user. In production, restrict to admin-only."""
+    """Register a new user."""
     if db.query(User).filter(
         (User.username == payload.username) | (User.email == payload.email)
     ).first():
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT,
-                            detail="Username or email already exists")
-    user = User(
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Username or email already taken",
+        )
+    db.add(User(
         username        = payload.username,
         email           = payload.email,
         hashed_password = hash_password(payload.password),
-        role            = payload.role,
-    )
-    db.add(user)
+    ))
     db.commit()
-    return {"message": f"User '{payload.username}' created with role '{payload.role.value}'"}
+    return {"message": f"User '{payload.username}' created"}
+
+
+@router.get("/me")
+def get_me(token: str, db: Session = Depends(get_db)):
+    """Decode a token and return the user's profile."""
+    try:
+        claims   = jwt.decode(
+            token,
+            settings.SECRET_KEY,
+            algorithms=[settings.ALGORITHM]
+        )
+        username = claims.get("sub")
+    except jwt.PyJWTError:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired token",
+        )
+
+    user = db.query(User).filter(User.username == username).first()
+    if not user:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+
+    return {
+        "id":         user.id,
+        "username":   user.username,
+        "email":      user.email,
+        "is_active":  user.is_active,
+        "last_login": user.last_login.isoformat() if user.last_login else None,
+    }

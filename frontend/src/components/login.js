@@ -5,7 +5,7 @@
 import React, { useState } from "react";
 import { login } from "../services/api";
 
-export default function Login({ onLoginSuccess }) {
+export default function Login({ onSuccess: onLoginSuccess }) {
   const [username, setUsername]   = useState("");
   const [password, setPassword]   = useState("");
   const [loading, setLoading]     = useState(false);
