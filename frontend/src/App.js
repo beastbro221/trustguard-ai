@@ -1,10 +1,18 @@
-// App.js — Root application component with client-side routing
 import React, { useState } from "react";
 import Login    from "./components/login";
 import Sidebar  from "./components/Sidebar";
 import Home     from "./pages/home";
 import Admin    from "./pages/admin";
 import Logs     from "./pages/logs";
+import Apps     from "./pages/apps";
+import Organization from "./pages/organization";
+import Security     from "./pages/security";
+import SOC          from "./pages/soc";
+import Compliance   from "./pages/compliance";
+import Integrations from "./pages/integrations";
+import Billing      from "./pages/billing";
+import Whitelabel   from "./pages/whitelabel";
+import Developers   from "./pages/developers";
 import { logout, TokenStore } from "./services/api";
 import "./App.css";
 
@@ -47,9 +55,18 @@ export default function App() {
         {page === "dashboard" && (
           <Home session={session} onSessionKilled={handleSessionKilled} />
         )}
-        {page === "admin" && canAdmin && <Admin />}
-        {page === "logs"  && canAdmin && <Logs  />}
-        {(page === "admin" || page === "logs") && !canAdmin && (
+        {page === "apps"         && <Apps session={session} />}
+        {page === "organization" && <Organization />}
+        {page === "security"     && <Security />}
+        {page === "soc"          && canAdmin && <SOC />}
+        {page === "compliance"   && <Compliance />}
+        {page === "integrations" && <Integrations />}
+        {page === "billing"      && <Billing />}
+        {page === "whitelabel"   && <Whitelabel />}
+        {page === "developers"   && <Developers />}
+        {page === "admin"        && canAdmin && <Admin />}
+        {page === "logs"         && canAdmin && <Logs  />}
+        {(page === "admin" || page === "logs" || page === "soc") && !canAdmin && (
           <div className="access-denied">
             <div className="denied-icon">🔒</div>
             <h2>Access Denied</h2>

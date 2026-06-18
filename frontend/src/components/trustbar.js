@@ -1,115 +1,66 @@
-// services/api.js — Centralised API layer for TrustGuard AI
-// All fetch() calls live here. Components stay clean and business-logic free.
+// components/TrustBar.js — Animated trust-score progress bar with risk colouring.
+import React from "react";
 
-const BASE = "/api/v1";
-
-// ── Token management ──────────────────────────────────────────────────────────
-
-export const TokenStore = {
-  get:    ()      => sessionStorage.getItem("tg_token"),
-  set:    (token) => sessionStorage.setItem("tg_token", token),
-  clear:  ()      => sessionStorage.removeItem("tg_token"),
+const RISK_COLOUR = {
+  Low:      "#00e5a0",
+  Medium:   "#f5a623",
+  High:     "#ff6b35",
+  Critical: "#ff2d55",
 };
 
-function authHeaders() {
-  return {
-    "Content-Type":  "application/json",
-    "Authorization": `Bearer ${TokenStore.get()}`,
-  };
-}
+export default function TrustBar({ trustScore, riskLevel, anomalyDetected }) {
+  const colour = RISK_COLOUR[riskLevel] || "#00e5a0";
+  const pct    = Math.max(0, Math.min(100, trustScore));
 
-async function handleResponse(res) {
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
-  return data;
-}
+  return (
+    <div className="trust-bar-container">
+      {/* Header row */}
+      <div className="trust-bar-header">
+        <span className="trust-bar-label">Trust Score</span>
+        <div className="trust-bar-meta">
+          {anomalyDetected && (
+            <span className="anomaly-pill">⚠ Anomaly Detected</span>
+          )}
+          <span className={`badge badge--${riskLevel?.toLowerCase()}`}>
+            {riskLevel} Risk
+          </span>
+        </div>
+      </div>
 
+      {/* Big number */}
+      <div className="trust-score-number" style={{ color: colour }}>
+        {trustScore}
+        <span className="trust-score-max"> / 100</span>
+      </div>
 
-// ── Auth ──────────────────────────────────────────────────────────────────────
+      {/* Progress bar */}
+      <div className="trust-bar-track">
+        <div
+          className="trust-bar-fill"
+          style={{
+            width:     `${pct}%`,
+            background: colour,
+            boxShadow: `0 0 12px ${colour}66`,
+          }}
+        />
+      </div>
 
-export async function login(username, password) {
-  const res = await fetch(`${BASE}/auth/login`, {
-    method:  "POST",
-    headers: { "Content-Type": "application/json" },
-    body:    JSON.stringify({ username, password }),
-  });
-  return handleResponse(res);
-}
-
-export async function logout() {
-  const res = await fetch(`${BASE}/auth/logout`, {
-    method:  "POST",
-    headers: authHeaders(),
-  });
-  TokenStore.clear();
-  return handleResponse(res);
-}
-
-export async function getMe() {
-  const res = await fetch(`${BASE}/auth/me`, { headers: authHeaders() });
-  return handleResponse(res);
-}
-
-
-// ── Risk Engine ───────────────────────────────────────────────────────────────
-
-export async function assessTrust(currentScore, requestRate = 10) {
-  const res = await fetch(`${BASE}/risk/assess`, {
-    method:  "POST",
-    headers: authHeaders(),
-    body:    JSON.stringify({ current_score: currentScore, request_rate: requestRate }),
-  });
-  return handleResponse(res);
-}
-
-export async function simulateSuspicious(currentScore) {
-  const res = await fetch(`${BASE}/risk/simulate-suspicious`, {
-    method:  "POST",
-    headers: authHeaders(),
-    body:    JSON.stringify({ current_score: currentScore, request_rate: 10 }),
-  });
-  return handleResponse(res);
-}
-
-export async function getRiskThresholds() {
-  const res = await fetch(`${BASE}/risk/thresholds`, { headers: authHeaders() });
-  return handleResponse(res);
-}
-
-
-// ── Admin / SOC ───────────────────────────────────────────────────────────────
-
-export async function getActiveSessions() {
-  const res = await fetch(`${BASE}/admin/sessions`, { headers: authHeaders() });
-  return handleResponse(res);
-}
-
-export async function getHighRiskUsers() {
-  const res = await fetch(`${BASE}/admin/high-risk`, { headers: authHeaders() });
-  return handleResponse(res);
-}
-
-export async function terminateSession(sessionId) {
-  const res = await fetch(`${BASE}/admin/sessions/${sessionId}/terminate`, {
-    method:  "POST",
-    headers: authHeaders(),
-  });
-  return handleResponse(res);
-}
-
-export async function getAuditLogs(limit = 50, severity = null) {
-  const params = new URLSearchParams({ limit });
-  if (severity) params.set("severity", severity);
-  const res = await fetch(`${BASE}/admin/audit-logs?${params}`, { headers: authHeaders() });
-  return handleResponse(res);
-}
-
-export async function getAnalytics() {
-  const res = await fetch(`${BASE}/admin/analytics`, { headers: authHeaders() });
-  return handleResponse(res);
-}
-
-export async function listUsers() {
-  const res = await fetch(`${BASE}/admin/users`, { headers: authHeaders() });
-  return handleResponse(res);
+      {/* Threshold markers */}
+      <div className="trust-bar-markers">
+        {[
+          { pct: 75, label: "75" },
+          { pct: 50, label: "50" },
+          { pct: 30, label: "30", kill: true },
+        ].map(m => (
+          <span
+            key={m.pct}
+            className={`marker ${m.kill ? "marker--kill" : ""}`}
+            style={{ left: `${m.pct}%` }}
+          >
+            {m.label}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
 }

@@ -2,9 +2,18 @@
 import React from "react";
 
 const NAV_ITEMS = [
-  { id: "dashboard", icon: "⬡", label: "Dashboard"  },
-  { id: "admin",     icon: "◈", label: "SOC Admin"  },
-  { id: "logs",      icon: "≡", label: "Audit Logs" },
+  { id: "dashboard",    icon: "⬡", label: "Dashboard",      adminOnly: false },
+  { id: "apps",         icon: "🔌", label: "Applications",   adminOnly: false },
+  { id: "organization", icon: "🏢", label: "Organization",   adminOnly: false },
+  { id: "security",     icon: "🔒", label: "Security",       adminOnly: false },
+  { id: "soc",          icon: "🎯", label: "SOC Center",     adminOnly: true  },
+  { id: "compliance",   icon: "📋", label: "Compliance",     adminOnly: false },
+  { id: "integrations", icon: "🔗", label: "Integrations",   adminOnly: false },
+  { id: "billing",      icon: "💳", label: "Billing",        adminOnly: false },
+  { id: "whitelabel",   icon: "🎨", label: "Whitelabel",     adminOnly: false },
+  { id: "developers",   icon: "🛠️", label: "Developers",     adminOnly: false },
+  { id: "logs",         icon: "≡", label: "Audit Logs",      adminOnly: true  },
+  { id: "admin",        icon: "◈", label: "SOC Admin",       adminOnly: true  },
 ];
 
 export default function Sidebar({ activePage, onNavigate, userRole, username, onLogout }) {
@@ -46,7 +55,7 @@ export default function Sidebar({ activePage, onNavigate, userRole, username, on
       {/* Nav */}
       <nav className="sidebar-nav">
         {NAV_ITEMS.map(item => {
-          if ((item.id === "admin" || item.id === "logs") && !canAdmin) return null;
+          if (item.adminOnly && !canAdmin) return null;
           return (
             <button
               key={item.id}

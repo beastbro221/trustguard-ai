@@ -13,6 +13,22 @@ from sqlalchemy.exc import OperationalError
 from app.config import settings
 from app.database import Base, SessionLocal, engine
 from app.routes import auth, risk, admin
+from app.routes import apps as apps_router
+from app.routes import oauth as oauth_router
+from app.routes import mfa as mfa_router
+from app.routes import orgs as orgs_router
+from app.routes import webhooks as webhooks_router
+from app.routes import compliance as compliance_router
+from app.routes import enterprise as enterprise_router
+from app.routes import billing_routes as billing_router
+from app.routes import whitelabel_routes as whitelabel_router
+
+# Import models so SQLAlchemy registers all tables
+import app.models.oauth_app      # noqa: F401
+import app.models.device         # noqa: F401
+import app.models.mfa            # noqa: F401
+import app.models.organization   # noqa: F401
+import app.models.webhook        # noqa: F401
 
 logger = logging.getLogger("trustguard")
 
@@ -86,10 +102,23 @@ app.add_middleware(
     allow_headers     = ["*"],
 )
 
+# ── Rate Limiter Middleware ───────────────────────────────────────────────────
+from app.middleware.rate_limiter import RateLimiterMiddleware
+app.add_middleware(RateLimiterMiddleware)
+
 # ── Routers ───────────────────────────────────────────────────────────────────
-app.include_router(auth.router,  prefix="/api/v1")
-app.include_router(risk.router,  prefix="/api/v1")
-app.include_router(admin.router, prefix="/api/v1")
+app.include_router(auth.router,              prefix="/api/v1")
+app.include_router(risk.router,              prefix="/api/v1")
+app.include_router(admin.router,             prefix="/api/v1")
+app.include_router(apps_router.router,       prefix="/api/v1")
+app.include_router(mfa_router.router,        prefix="/api/v1")
+app.include_router(orgs_router.router,       prefix="/api/v1")
+app.include_router(webhooks_router.router,   prefix="/api/v1")
+app.include_router(compliance_router.router, prefix="/api/v1")
+app.include_router(enterprise_router.router, prefix="/api/v1")
+app.include_router(billing_router.router,    prefix="/api/v1")
+app.include_router(whitelabel_router.router, prefix="/api/v1")
+app.include_router(oauth_router.router)       # /oauth/* — external facing
 
 
 # ── Health ────────────────────────────────────────────────────────────────────

@@ -66,3 +66,26 @@ def score_anomaly(ctx: LoginContext) -> tuple[bool, float]:
     anomaly_score = float(-_model.score_samples(X)[0])  # higher = more anomalous
 
     return (prediction == -1), round(anomaly_score, 4)
+
+
+def is_anomalous_login(login_hour: int) -> bool:
+    """
+    Convenience wrapper used by auth.py.
+
+    Checks whether the given login hour alone looks anomalous,
+    using neutral defaults for the other context features.
+
+    Args:
+        login_hour: UTC hour of the login attempt (0-23).
+
+    Returns:
+        True if the Isolation Forest flags the session as anomalous.
+    """
+    ctx = LoginContext(
+        login_hour=login_hour,
+        failed_attempts=0,
+        ip_changed=0,
+        request_rate=15.0,
+    )
+    is_anomalous, _ = score_anomaly(ctx)
+    return is_anomalous
