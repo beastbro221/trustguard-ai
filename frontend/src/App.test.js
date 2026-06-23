@@ -1,8 +1,8 @@
 import { render, screen } from '@testing-library/react';
-import App from './App';
+import App from './mvp/MvpApp';
 
-test('renders learn react link', () => {
+test('renders the TrustGuard landing page', () => {
   render(<App />);
-  const linkElement = screen.getByText(/learn react/i);
-  expect(linkElement).toBeInTheDocument();
+  // The brand appears in the nav, hero, and footer of the public landing page.
+  expect(screen.getAllByText(/TrustGuard/i).length).toBeGreaterThan(0);
 });
