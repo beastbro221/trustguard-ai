@@ -1,11 +1,19 @@
 
-
-# TrustGuard AI — Docker Compose (PostgreSQL)
+# TrustGuard AI — Docker Compose (Production-Ready)
+#
+# Services:
+#   postgres   — PostgreSQL 16 database
+#   redis      — Redis 7 (message broker, rate limiting, caching)
+#   backend    — FastAPI application
+#   celery     — Celery background worker (webhooks, ML retraining)
+#   frontend   — React app (nginx)
+#   caddy      — Reverse proxy with automatic HTTPS
+#   backup     — Daily database backup cron
 #
 # Start:        docker-compose up --build
 # Stop:         docker-compose down
 # Wipe DB data: docker-compose down -v
-# Logs:         docker-compose logs -f backend
+# Logs:         docker-compose logs -f backend celery
 
 services:
 
@@ -20,7 +28,7 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     ports:
-      - "5432:5432"          # expose so you can connect from DBeaver / psql / pgAdmin
+      - "5432:5432"
     restart: unless-stopped
     networks:
       - tg-net
@@ -29,6 +37,24 @@ services:
       interval: 5s
       timeout:  5s
       retries:  10
+
+  # ── Redis 7 (Message Broker + Rate Limiting) ───────────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: trustguard-redis
+    command: redis-server --maxmemory 256mb --maxmemory-policy allkeys-lru
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    restart: unless-stopped
+    networks:
+      - tg-net
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout:  3s
+      retries:  5
 
   # ── FastAPI Backend ─────────────────────────────────────────────────────────
   backend:
@@ -39,13 +65,15 @@ services:
     ports:
       - "8000:8000"
     environment:
-      # Override DATABASE_URL — "postgres" is the Docker DNS name for the service above
       DATABASE_URL: postgresql+psycopg://trustguard_user:trustguard_pass@postgres:5432/trustguard_db
+      REDIS_URL:    redis://redis:6379/0
     env_file:
       - ./backend/.env
     depends_on:
       postgres:
-        condition: service_healthy    # wait for pg_isready to pass before starting
+        condition: service_healthy
+      redis:
+        condition: service_healthy
     restart: unless-stopped
     networks:
       - tg-net
@@ -54,6 +82,46 @@ services:
       interval: 10s
       timeout:  5s
       retries:  5
+
+  # ── Celery Background Worker ────────────────────────────────────────────────
+  celery-worker:
+    build:
+      context:    ./backend
+      dockerfile: Dockerfile
+    container_name: trustguard-celery
+    command: celery -A app.tasks.celery_app worker --loglevel=info --concurrency=4 -Q default,webhooks,ml
+    environment:
+      DATABASE_URL: postgresql+psycopg://trustguard_user:trustguard_pass@postgres:5432/trustguard_db
+      REDIS_URL:    redis://redis:6379/0
+    env_file:
+      - ./backend/.env
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - tg-net
+
+  # ── Celery Beat (Periodic Tasks) ───────────────────────────────────────────
+  celery-beat:
+    build:
+      context:    ./backend
+      dockerfile: Dockerfile
+    container_name: trustguard-celery-beat
+    command: celery -A app.tasks.celery_app beat --loglevel=info
+    environment:
+      DATABASE_URL: postgresql+psycopg://trustguard_user:trustguard_pass@postgres:5432/trustguard_db
+      REDIS_URL:    redis://redis:6379/0
+    env_file:
+      - ./backend/.env
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - tg-net
 
   # ── React Frontend ──────────────────────────────────────────────────────────
   frontend:
@@ -70,11 +138,67 @@ services:
     networks:
       - tg-net
 
-# ── Persistent PostgreSQL volume ───────────────────────────────────────────────
+  # ── Caddy Reverse Proxy (HTTPS/SSL) ────────────────────────────────────────
+  caddy:
+    image: caddy:2-alpine
+    container_name: trustguard-caddy
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}
+    depends_on:
+      - backend
+      - frontend
+    restart: unless-stopped
+    networks:
+      - tg-net
+
+  # ── Database Backup (Daily Cron) ────────────────────────────────────────────
+  backup:
+    image: postgres:16-alpine
+    container_name: trustguard-backup
+    entrypoint: /bin/sh
+    command: >
+      -c "
+        echo 'TrustGuard backup service started (daily at 2:00 AM UTC)';
+        while true; do
+          CURRENT_HOUR=$$(date -u +%H);
+          CURRENT_MIN=$$(date -u +%M);
+          if [ \"$$CURRENT_HOUR\" = '02' ] && [ \"$$CURRENT_MIN\" = '00' ]; then
+            echo 'Running daily backup...';
+            TIMESTAMP=$$(date +%Y%m%d_%H%M%S);
+            FILENAME=\"trustguard_backup_$${TIMESTAMP}.sql.gz\";
+            pg_dump postgresql://trustguard_user:trustguard_pass@postgres:5432/trustguard_db | gzip -9 > /backups/$$FILENAME;
+            echo \"Backup saved: /backups/$$FILENAME\";
+            # Keep only last 30 backups
+            ls -t /backups/trustguard_backup_*.sql.gz 2>/dev/null | tail -n +31 | xargs rm -f 2>/dev/null;
+          fi;
+          sleep 60;
+        done
+      "
+    volumes:
+      - backup_data:/backups
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - tg-net
+
+# ── Persistent Volumes ────────────────────────────────────────────────────────
 volumes:
   postgres_data:
+  redis_data:
+  caddy_data:
+  caddy_config:
+  backup_data:
 
-# ── Internal network ───────────────────────────────────────────────────────────
+# ── Internal Network ──────────────────────────────────────────────────────────
 networks:
   tg-net:
     driver: bridge

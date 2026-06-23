@@ -1,15 +1,16 @@
-# services/webhooks.py — Real-time webhook dispatcher.
+# services/webhooks.py — Webhook dispatcher.
 #
-# Fires HTTP POST to registered webhook URLs when trust events occur.
+# Fires events to registered webhook endpoints via Celery background tasks.
 # Events: trust_score_changed, session_terminated, anomaly_detected, mfa_triggered
-# Includes HMAC-SHA256 signature for verification.
+#
+# In production: Celery handles retries with exponential backoff.
+# Fallback: if Celery/Redis is unavailable, fires synchronously in-process.
 
 import hashlib
 import hmac
 import json
 import logging
-import threading
-import time
+import os
 import urllib.request
 from datetime import datetime, timezone
 from typing import Optional
@@ -26,41 +27,34 @@ def _sign_payload(payload: str, secret: str) -> str:
     ).hexdigest()
 
 
-def _send_webhook(url: str, secret: str, event: dict, retries: int = 3) -> bool:
+def _send_webhook_sync(url: str, secret: str, event: dict) -> bool:
     """
-    Send webhook with retry and exponential backoff.
-    Returns True if delivered successfully.
+    Synchronous webhook delivery (fallback when Celery is unavailable).
     """
     payload = json.dumps(event, default=str)
     signature = _sign_payload(payload, secret)
 
-    for attempt in range(1, retries + 1):
-        try:
-            req = urllib.request.Request(
-                url,
-                data=payload.encode("utf-8"),
-                headers={
-                    "Content-Type": "application/json",
-                    "X-TrustGuard-Signature": f"sha256={signature}",
-                    "X-TrustGuard-Event": event.get("event_type", "unknown"),
-                    "X-TrustGuard-Delivery-ID": event.get("delivery_id", ""),
-                    "User-Agent": "TrustGuard-Webhook/1.0",
-                },
-                method="POST",
-            )
-            with urllib.request.urlopen(req, timeout=5) as resp:
-                if 200 <= resp.status < 300:
-                    logger.info(f"Webhook delivered to {url} (attempt {attempt})")
-                    return True
-                logger.warning(f"Webhook {url} returned {resp.status} (attempt {attempt})")
-        except Exception as e:
-            logger.warning(f"Webhook {url} failed (attempt {attempt}): {e}")
+    try:
+        req = urllib.request.Request(
+            url,
+            data=payload.encode("utf-8"),
+            headers={
+                "Content-Type": "application/json",
+                "X-TrustGuard-Signature": f"sha256={signature}",
+                "X-TrustGuard-Event": event.get("event_type", "unknown"),
+                "X-TrustGuard-Delivery-ID": event.get("delivery_id", ""),
+                "User-Agent": "TrustGuard-Webhook/2.0",
+            },
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            if 200 <= resp.status < 300:
+                logger.info(f"Webhook delivered to {url}")
+                return True
+            logger.warning(f"Webhook {url} returned {resp.status}")
+    except Exception as e:
+        logger.warning(f"Webhook {url} failed: {e}")
 
-        if attempt < retries:
-            delay = 2 ** attempt  # 2, 4, 8 seconds
-            time.sleep(delay)
-
-    logger.error(f"Webhook {url} failed after {retries} attempts")
     return False
 
 
@@ -71,11 +65,10 @@ def dispatch_event(
 ) -> dict:
     """
     Dispatch an event to all matching webhook endpoints.
-    Runs in background threads so it doesn't block the request.
-
-    Returns stats about dispatch.
+    
+    Uses Celery for background delivery with retry/backoff.
+    Falls back to synchronous delivery if Celery is unavailable.
     """
-    import os
     delivery_id = os.urandom(16).hex()
 
     event = {
@@ -84,6 +77,13 @@ def dispatch_event(
         "timestamp":   datetime.now(timezone.utc).isoformat(),
         "data":        data,
     }
+
+    # Try to use Celery
+    use_celery = True
+    try:
+        from app.tasks.webhook_tasks import dispatch_webhook
+    except ImportError:
+        use_celery = False
 
     dispatched = 0
     for endpoint in webhook_endpoints:
@@ -94,24 +94,30 @@ def dispatch_event(
         if event_type not in subscribed and "*" not in subscribed:
             continue
 
-        # Fire in background thread
-        threading.Thread(
-            target=_send_webhook,
-            args=(endpoint.url, endpoint.secret, event),
-            daemon=True,
-        ).start()
-        dispatched += 1
+        if use_celery:
+            # Dispatch via Celery background task
+            try:
+                dispatch_webhook.delay(endpoint.url, endpoint.secret, event)
+                dispatched += 1
+            except Exception as e:
+                logger.warning(f"Celery dispatch failed, falling back to sync: {e}")
+                _send_webhook_sync(endpoint.url, endpoint.secret, event)
+                dispatched += 1
+        else:
+            # Fallback: synchronous delivery
+            _send_webhook_sync(endpoint.url, endpoint.secret, event)
+            dispatched += 1
 
     return {
         "delivery_id": delivery_id,
         "dispatched_to": dispatched,
         "event_type": event_type,
+        "method": "celery" if use_celery else "sync",
     }
 
 
 def send_test_event(url: str, secret: str) -> dict:
-    """Send a test webhook to verify endpoint connectivity."""
-    import os
+    """Send a test webhook to verify endpoint connectivity (always synchronous)."""
     event = {
         "event_type":  "test",
         "delivery_id": os.urandom(16).hex(),
@@ -122,5 +128,5 @@ def send_test_event(url: str, secret: str) -> dict:
             "risk_level": "Low",
         },
     }
-    success = _send_webhook(url, secret, event, retries=1)
+    success = _send_webhook_sync(url, secret, event)
     return {"success": success, "delivery_id": event["delivery_id"]}

@@ -31,12 +31,14 @@ def verify_password(plain: str, hashed: str) -> bool:
 
 def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -> str:
     payload = data.copy()
-    expire = datetime.now(timezone.utc) + (
+    now = datetime.now(timezone.utc)
+    expire = now + (
         expires_delta or timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
     )
-    # PyJWT automatically handles 'exp' if it's a datetime object
-    payload.update({"exp": expire, "jti": str(uuid.uuid4())})
-    
+    # PyJWT automatically handles 'exp' if it's a datetime object.
+    # 'iat' is required so we can revoke tokens issued before a cutoff (offboarding).
+    payload.update({"exp": expire, "iat": now, "jti": str(uuid.uuid4())})
+
     # Note: PyJWT returns a string by default in modern versions
     return jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
 
@@ -77,7 +79,35 @@ def get_current_user(
     user = db.query(User).filter(User.username == username).first()
     if not user or not user.is_active:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found or inactive")
+
+    # ── Token revocation check (offboarding / logout-all) ─────────────────────
+    # Reject tokens issued before the user's revocation cutoff.
+    # JWT 'iat' is whole-seconds, so compare at second precision to avoid
+    # falsely revoking a token issued in the same second as the cutoff.
+    cutoff = getattr(user, "tokens_valid_after", None)
+    iat = claims.get("iat")
+    if cutoff and iat is not None:
+        try:
+            cutoff_aware = cutoff if cutoff.tzinfo else cutoff.replace(tzinfo=timezone.utc)
+            if int(iat) < int(cutoff_aware.timestamp()):
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Token has been revoked. Please log in again.",
+                )
+        except (TypeError, ValueError):
+            pass
+
     return user
+
+
+def require_superadmin(current_user: "User" = Depends(get_current_user)) -> "User":
+    """Dependency that allows only platform superadmins (Phase 3)."""
+    if not getattr(current_user, "is_superadmin", False):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Superadmin access required",
+        )
+    return current_user
 
 
 def require_role(*roles: UserRole):

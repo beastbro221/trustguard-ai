@@ -13,6 +13,10 @@ import Integrations from "./pages/integrations";
 import Billing      from "./pages/billing";
 import Whitelabel   from "./pages/whitelabel";
 import Developers   from "./pages/developers";
+import Terms        from "./pages/legal/terms";
+import Privacy      from "./pages/legal/privacy";
+import DPA          from "./pages/legal/dpa";
+import Onboarding   from "./pages/onboarding";
 import { logout, TokenStore } from "./services/api";
 import "./App.css";
 
@@ -36,8 +40,14 @@ export default function App() {
     setSession(null);
   }
 
+  // ── Legal pages (accessible without login) ────────────────────────────────
+  if (page === "terms")      return <Terms />;
+  if (page === "privacy")    return <Privacy />;
+  if (page === "dpa")        return <DPA />;
+  if (page === "onboarding") return <Onboarding onComplete={() => setPage("dashboard")} />;
+
   if (!session) {
-    return <Login onSuccess={handleLoginSuccess} />;
+    return <Login onSuccess={handleLoginSuccess} onNavigate={setPage} />;
   }
 
   const canAdmin = session.role === "admin" || session.role === "analyst";
@@ -74,6 +84,33 @@ export default function App() {
           </div>
         )}
       </main>
+
+      {/* ── Crisp Helpdesk Widget (Phase 6) ────────────────────────────────── */}
+      <CrispWidget />
     </div>
   );
+}
+
+// ── Crisp Chat Widget ────────────────────────────────────────────────────────
+function CrispWidget() {
+  React.useEffect(() => {
+    const CRISP_WEBSITE_ID = process.env.REACT_APP_CRISP_WEBSITE_ID;
+    if (!CRISP_WEBSITE_ID) return; // Skip if not configured
+
+    window.$crisp = [];
+    window.CRISP_WEBSITE_ID = CRISP_WEBSITE_ID;
+
+    const script = document.createElement("script");
+    script.src = "https://client.crisp.chat/l.js";
+    script.async = true;
+    document.head.appendChild(script);
+
+    return () => {
+      // Cleanup on unmount
+      const el = document.querySelector('script[src="https://client.crisp.chat/l.js"]');
+      if (el) el.remove();
+    };
+  }, []);
+
+  return null;
 }

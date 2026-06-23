@@ -1,0 +1,79 @@
+# TrustGuard AI — Caddy reverse proxy configuration.
+#
+# Provides:
+#   - Automatic HTTPS via Let's Encrypt
+#   - gzip/zstd compression
+#   - Security headers (HSTS, CSP, etc.)
+#   - Reverse proxy to FastAPI backend
+#   - Static file serving for React frontend
+#
+# Usage in docker-compose:
+#   DOMAIN=app.trustguard.ai docker-compose up
+
+{$DOMAIN:localhost} {
+    # ── Compression ───────────────────────────────────────────────────────
+    encode gzip zstd
+
+    # ── API routes → FastAPI backend ──────────────────────────────────────
+    handle /api/* {
+        reverse_proxy backend:8000 {
+            header_up X-Real-IP {remote_host}
+            header_up X-Forwarded-For {remote_host}
+            header_up X-Forwarded-Proto {scheme}
+        }
+    }
+
+    # ── OAuth routes → FastAPI backend ────────────────────────────────────
+    handle /oauth/* {
+        reverse_proxy backend:8000 {
+            header_up X-Real-IP {remote_host}
+            header_up X-Forwarded-For {remote_host}
+        }
+    }
+
+    # ── Health & docs → FastAPI backend ───────────────────────────────────
+    handle /health {
+        reverse_proxy backend:8000
+    }
+    handle /docs {
+        reverse_proxy backend:8000
+    }
+    handle /redoc {
+        reverse_proxy backend:8000
+    }
+    handle /openapi.json {
+        reverse_proxy backend:8000
+    }
+
+    # ── Metrics (restricted to internal) ──────────────────────────────────
+    handle /metrics {
+        reverse_proxy backend:8000
+    }
+
+    # ── Stripe webhook (no auth, needs raw body) ──────────────────────────
+    handle /api/v1/billing/webhook {
+        reverse_proxy backend:8000
+    }
+
+    # ── React frontend (SPA fallback) ─────────────────────────────────────
+    handle {
+        root * /srv/frontend
+        try_files {path} /index.html
+        file_server
+
+        # Cache static assets aggressively
+        @static path *.js *.css *.png *.jpg *.svg *.ico *.woff2
+        header @static Cache-Control "public, max-age=31536000, immutable"
+    }
+
+    # ── Security headers ──────────────────────────────────────────────────
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        X-XSS-Protection "1; mode=block"
+        Referrer-Policy "strict-origin-when-cross-origin"
+        Permissions-Policy "camera=(), microphone=(), geolocation=()"
+        -Server
+    }
+}

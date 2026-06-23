@@ -1,7 +1,10 @@
 // services/api.js — Centralised API layer for TrustGuard AI
 // All fetch() calls live here. Components stay clean and business-logic free.
 
-const BASE = "/api/v1";
+// ── Configurable API base URL ─────────────────────────────────────────────────
+// In production (Vercel): set REACT_APP_API_URL=https://api.trustguard.ai
+// In Docker Compose: proxied via nginx, so "" (relative) works
+const BASE = (process.env.REACT_APP_API_URL || "") + "/api/v1";
 
 // ── Token management ──────────────────────────────────────────────────────────
 
@@ -50,6 +53,29 @@ export async function logout() {
 
 export async function getMe() {
   const res = await fetch(`${BASE}/auth/me`, { headers: authHeaders() });
+  return handleResponse(res);
+}
+
+export async function register(username, email, password) {
+  const res = await fetch(`${BASE}/auth/register`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username, email, password }),
+  });
+  return handleResponse(res);
+}
+
+export async function verifyEmail(token) {
+  const res = await fetch(`${BASE}/auth/verify-email?token=${encodeURIComponent(token)}`);
+  return handleResponse(res);
+}
+
+export async function resendVerification(username, password) {
+  const res = await fetch(`${BASE}/auth/resend-verification`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username, password }),
+  });
   return handleResponse(res);
 }
 
@@ -229,9 +255,18 @@ export async function getOrgMembers(id) {
   return handleResponse(res);
 }
 
-export async function inviteOrgMember(id, username, role) {
+export async function inviteOrgMember(id, email, role) {
   const res = await fetch(`${BASE}/orgs/${id}/invite`, {
-    method: "POST", headers: authHeaders(), body: JSON.stringify({ username, role }),
+    method: "POST", headers: authHeaders(), body: JSON.stringify({ email, role }),
+  });
+  return handleResponse(res);
+}
+
+export async function acceptOrgInvite(token, username, password) {
+  const res = await fetch(`${BASE}/orgs/accept-invite`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ token, username, password }),
   });
   return handleResponse(res);
 }
@@ -352,6 +387,27 @@ export async function getBillingInvoices() {
   return handleResponse(res);
 }
 
+export async function createCheckoutSession(orgId, priceId) {
+  const res = await fetch(`${BASE}/billing/create-checkout-session`, {
+    method: "POST", headers: authHeaders(),
+    body: JSON.stringify({ org_id: orgId, price_id: priceId }),
+  });
+  return handleResponse(res);
+}
+
+export async function createPortalSession(orgId) {
+  const res = await fetch(`${BASE}/billing/create-portal-session`, {
+    method: "POST", headers: authHeaders(),
+    body: JSON.stringify({ org_id: orgId }),
+  });
+  return handleResponse(res);
+}
+
+export async function getSubscription() {
+  const res = await fetch(`${BASE}/billing/subscription`, { headers: authHeaders() });
+  return handleResponse(res);
+}
+
 export async function upgradePlan() {
   const res = await fetch(`${BASE}/billing/upgrade`, { method: "POST", headers: authHeaders() });
   return handleResponse(res);
@@ -376,4 +432,335 @@ export async function resetWhitelabelConfig() {
   const res = await fetch(`${BASE}/whitelabel/reset`, { method: "POST", headers: authHeaders() });
   return handleResponse(res);
 }
-
+
+export async function uploadLogo(file) {
+  const formData = new FormData();
+  formData.append("file", file);
+  const res = await fetch(`${BASE}/whitelabel/upload-logo`, {
+    method: "POST",
+    headers: { "Authorization": `Bearer ${TokenStore.get()}` },
+    body: formData,
+  });
+  return handleResponse(res);
+}
+
+
+// ── MVP (Zero Trust core) ───────────────────────────────────────────────────
+// Endpoints that power the focused MVP screens.
+
+export async function getUserProfile() {
+  const res = await fetch(`${BASE}/user/profile`, { headers: authHeaders() });
+  return handleResponse(res);
+}
+
+export async function getTrustScore() {
+  const res = await fetch(`${BASE}/trust-score`, { headers: authHeaders() });
+  return handleResponse(res);
+}
+
+export async function getMvpSessions() {
+  const res = await fetch(`${BASE}/sessions`, { headers: authHeaders() });
+  return handleResponse(res);
+}
+
+export async function getMvpAlerts() {
+  const res = await fetch(`${BASE}/alerts`, { headers: authHeaders() });
+  return handleResponse(res);
+}
+
+export async function getMvpAuditLogs() {
+  const res = await fetch(`${BASE}/audit-logs`, { headers: authHeaders() });
+  return handleResponse(res);
+}
+
+
+// ── Admin: offboarding + tenant settings ────────────────────────────────────
+
+export async function offboardMember(orgId, userId) {
+  const res = await fetch(`${BASE}/orgs/${orgId}/members/${userId}`, {
+    method: "DELETE", headers: authHeaders(),
+  });
+  return handleResponse(res);
+}
+
+export async function getTenantSettings(orgId) {
+  const res = await fetch(`${BASE}/orgs/${orgId}/settings`, { headers: authHeaders() });
+  return handleResponse(res);
+}
+
+export async function updateTenantSettings(orgId, settings) {
+  const res = await fetch(`${BASE}/orgs/${orgId}/settings`, {
+    method: "PUT", headers: authHeaders(), body: JSON.stringify(settings),
+  });
+  return handleResponse(res);
+}
+
+
+// ── Employee portal ─────────────────────────────────────────────────────────
+
+export async function changePassword(currentPassword, newPassword) {
+  const res = await fetch(`${BASE}/auth/change-password`, {
+    method: "POST", headers: authHeaders(),
+    body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
+  });
+  return handleResponse(res);
+}
+
+export async function logoutEverywhere() {
+  const res = await fetch(`${BASE}/sessions/logout-all`, { method: "POST", headers: authHeaders() });
+  return handleResponse(res);
+}
+
+export async function getMyDevices() {
+  const res = await fetch(`${BASE}/devices`, { headers: authHeaders() });
+  return handleResponse(res);
+}
+
+// MFA — backup recovery codes
+export async function generateBackupCodes() {
+  const res = await fetch(`${BASE}/mfa/backup-codes/generate`, { method: "POST", headers: authHeaders() });
+  return handleResponse(res);
+}
+export async function getBackupCodesStatus() {
+  const res = await fetch(`${BASE}/mfa/backup-codes/status`, { headers: authHeaders() });
+  return handleResponse(res);
+}
+
+// WebAuthn / Passkeys
+export async function listPasskeys() {
+  const res = await fetch(`${BASE}/webauthn/credentials`, { headers: authHeaders() });
+  return handleResponse(res);
+}
+export async function webauthnRegisterBegin() {
+  const res = await fetch(`${BASE}/webauthn/register/begin`, { method: "POST", headers: authHeaders() });
+  return handleResponse(res);
+}
+export async function webauthnRegisterComplete(credential, deviceLabel) {
+  const res = await fetch(`${BASE}/webauthn/register/complete`, {
+    method: "POST", headers: authHeaders(),
+    body: JSON.stringify({ credential, device_label: deviceLabel }),
+  });
+  return handleResponse(res);
+}
+export async function deletePasskey(id) {
+  const res = await fetch(`${BASE}/webauthn/credentials/${id}`, { method: "DELETE", headers: authHeaders() });
+  return handleResponse(res);
+}
+
+
+// ── Trust Graph ─────────────────────────────────────────────────────────────
+export async function getTrustGraph() {
+  const res = await fetch(`${BASE}/graph`, { headers: authHeaders() });
+  return handleResponse(res);
+}
+
+
+// ── Onboarding wizard ───────────────────────────────────────────────────────
+
+export async function signup(body) {
+  const res = await fetch(`${BASE}/auth/signup`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  });
+  const data = await handleResponse(res);
+  if (data.access_token) TokenStore.set(data.access_token);
+  return data;
+}
+
+export async function getDomainChallenge(orgId) {
+  const res = await fetch(`${BASE}/orgs/${orgId}/domain`, { headers: authHeaders() });
+  return handleResponse(res);
+}
+
+export async function verifyDomain(orgId, domain) {
+  const res = await fetch(`${BASE}/orgs/${orgId}/verify-domain`, {
+    method: "POST", headers: authHeaders(), body: JSON.stringify({ domain }),
+  });
+  return handleResponse(res);
+}
+
+
+// ── AI Explainability ───────────────────────────────────────────────────────
+export async function getExplainability() {
+  const res = await fetch(`${BASE}/explainability`, { headers: authHeaders() });
+  return handleResponse(res);
+}
+
+
+// ── Incident Response ───────────────────────────────────────────────────────
+export async function getIncidents(params = {}) {
+  const qs = new URLSearchParams(params).toString();
+  const res = await fetch(`${BASE}/incidents${qs ? "?" + qs : ""}`, { headers: authHeaders() });
+  return handleResponse(res);
+}
+export async function getIncidentSummary() {
+  const res = await fetch(`${BASE}/incidents/summary`, { headers: authHeaders() });
+  return handleResponse(res);
+}
+export async function incidentAction(id, action, body = {}) {
+  const res = await fetch(`${BASE}/incidents/${id}/${action}`, {
+    method: "POST", headers: authHeaders(), body: JSON.stringify(body),
+  });
+  return handleResponse(res);
+}
+
+// ── Threat Intelligence ─────────────────────────────────────────────────────
+export async function getThreatStats() {
+  const res = await fetch(`${BASE}/threat-intel/stats`, { headers: authHeaders() });
+  return handleResponse(res);
+}
+export async function getIOCs() {
+  const res = await fetch(`${BASE}/threat-intel/iocs`, { headers: authHeaders() });
+  return handleResponse(res);
+}
+export async function checkIP(ip) {
+  const res = await fetch(`${BASE}/threat-intel/check`, {
+    method: "POST", headers: authHeaders(), body: JSON.stringify({ ip }),
+  });
+  return handleResponse(res);
+}
+
+// ── Reports / Compliance ────────────────────────────────────────────────────
+export async function getComplianceReport2() {
+  const res = await fetch(`${BASE}/reports/compliance`, { headers: authHeaders() });
+  return handleResponse(res);
+}
+export function exportEvidenceUrl(format) {
+  return `${BASE}/reports/export?format=${format}`;
+}
+export async function downloadEvidence(format) {
+  const res = await fetch(`${BASE}/reports/export?format=${format}`, { headers: authHeaders() });
+  if (!res.ok) throw new Error(`Export failed: HTTP ${res.status}`);
+  const blob = await res.blob();
+  const url = window.URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `trustguard_evidence.${format}`;
+  document.body.appendChild(a); a.click(); a.remove();
+  window.URL.revokeObjectURL(url);
+}
+
+
+// ── SOC / Analyst ───────────────────────────────────────────────────────────
+export async function getSocFeed() {
+  const res = await fetch(`${BASE}/soc/feed`, { headers: authHeaders() });
+  return handleResponse(res);
+}
+export async function getSocDistribution() {
+  const res = await fetch(`${BASE}/soc/distribution`, { headers: authHeaders() });
+  return handleResponse(res);
+}
+export async function socAction(path) {
+  const res = await fetch(`${BASE}/soc/${path}`, { method: "POST", headers: authHeaders() });
+  return handleResponse(res);
+}
+
+// ── Admin: member management ────────────────────────────────────────────────
+export async function createMember(orgId, body) {
+  const res = await fetch(`${BASE}/orgs/${orgId}/members`, {
+    method: "POST", headers: authHeaders(), body: JSON.stringify(body),
+  });
+  return handleResponse(res);
+}
+
+// ── Super Admin ─────────────────────────────────────────────────────────────
+export async function saMetrics() {
+  const res = await fetch(`${BASE}/superadmin/metrics`, { headers: authHeaders() });
+  return handleResponse(res);
+}
+export async function saOrgs() {
+  const res = await fetch(`${BASE}/superadmin/orgs`, { headers: authHeaders() });
+  return handleResponse(res);
+}
+export async function saUsers() {
+  const res = await fetch(`${BASE}/superadmin/users`, { headers: authHeaders() });
+  return handleResponse(res);
+}
+export async function saSuspend(orgId, reason) {
+  const res = await fetch(`${BASE}/superadmin/orgs/${orgId}/suspend`, {
+    method: "POST", headers: authHeaders(), body: JSON.stringify({ reason }),
+  });
+  return handleResponse(res);
+}
+export async function saReactivate(orgId) {
+  const res = await fetch(`${BASE}/superadmin/orgs/${orgId}/reactivate`, { method: "POST", headers: authHeaders() });
+  return handleResponse(res);
+}
+export async function saImpersonate(orgId) {
+  const res = await fetch(`${BASE}/superadmin/impersonate/${orgId}`, { method: "POST", headers: authHeaders() });
+  return handleResponse(res);
+}
+export async function saForceLogout(userId) {
+  const res = await fetch(`${BASE}/superadmin/users/${userId}/force-logout`, { method: "POST", headers: authHeaders() });
+  return handleResponse(res);
+}
+
+
+// ── Phase 2: Email OTP ──────────────────────────────────────────────────────
+export async function sendEmailOtp() {
+  const res = await fetch(`${BASE}/mfa/email/send`, { method: "POST", headers: authHeaders() });
+  return handleResponse(res);
+}
+export async function verifyEmailOtp(code) {
+  const res = await fetch(`${BASE}/mfa/email/verify`, {
+    method: "POST", headers: authHeaders(), body: JSON.stringify({ code }),
+  });
+  return handleResponse(res);
+}
+
+// ── Phase 2: Policy Simulator ───────────────────────────────────────────────
+export async function simulatePolicy(orgId, factors) {
+  const res = await fetch(`${BASE}/orgs/${orgId}/policy/simulate`, {
+    method: "POST", headers: authHeaders(), body: JSON.stringify(factors),
+  });
+  return handleResponse(res);
+}
+
+// ── Phase 0: Groups ─────────────────────────────────────────────────────────
+export async function listGroups(orgId) {
+  const res = await fetch(`${BASE}/orgs/${orgId}/groups`, { headers: authHeaders() });
+  return handleResponse(res);
+}
+export async function createGroup(orgId, body) {
+  const res = await fetch(`${BASE}/orgs/${orgId}/groups`, {
+    method: "POST", headers: authHeaders(), body: JSON.stringify(body),
+  });
+  return handleResponse(res);
+}
+export async function deleteGroup(orgId, groupId) {
+  const res = await fetch(`${BASE}/orgs/${orgId}/groups/${groupId}`, { method: "DELETE", headers: authHeaders() });
+  return handleResponse(res);
+}
+export async function addGroupMember(orgId, groupId, userId) {
+  const res = await fetch(`${BASE}/orgs/${orgId}/groups/${groupId}/members`, {
+    method: "POST", headers: authHeaders(), body: JSON.stringify({ user_id: userId }),
+  });
+  return handleResponse(res);
+}
+
+// ── Phase 0: Super admin tenant detail / settings / leads ───────────────────
+export async function saTenantDetail(orgId) {
+  const res = await fetch(`${BASE}/superadmin/orgs/${orgId}`, { headers: authHeaders() });
+  return handleResponse(res);
+}
+export async function saGetSettings() {
+  const res = await fetch(`${BASE}/superadmin/settings`, { headers: authHeaders() });
+  return handleResponse(res);
+}
+export async function saUpdateSettings(body) {
+  const res = await fetch(`${BASE}/superadmin/settings`, {
+    method: "PUT", headers: authHeaders(), body: JSON.stringify(body),
+  });
+  return handleResponse(res);
+}
+export async function saLeads() {
+  const res = await fetch(`${BASE}/superadmin/leads`, { headers: authHeaders() });
+  return handleResponse(res);
+}
+
+// ── Phase 0: Public contact ─────────────────────────────────────────────────
+export async function contactSales(body) {
+  const res = await fetch(`${BASE}/public/contact`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  });
+  return handleResponse(res);
+}

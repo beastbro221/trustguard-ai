@@ -88,3 +88,40 @@ def should_require_mfa(trust_score: int, risk_level: str) -> bool:
     MFA required for Medium risk (40-74) and High risk (30-49).
     """
     return risk_level in ("Medium", "High") and trust_score < 75
+
+
+# ── Backup recovery codes (Phase 1) ──────────────────────────────────────────
+
+def _hash_backup_code(code: str) -> str:
+    """Hash a backup code with SHA-256 (salted by the app secret)."""
+    from app.config import settings
+    return hmac.new(
+        settings.SECRET_KEY.encode("utf-8"),
+        code.strip().upper().encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+
+
+def generate_backup_codes(count: int = 10) -> list:
+    """
+    Generate `count` single-use recovery codes.
+    Returns a list of dicts: {"code": plaintext, "hash": sha256}.
+    The plaintext is shown to the user once; only the hash is persisted.
+    """
+    import secrets
+
+    codes = []
+    for _ in range(count):
+        # Human-friendly format: XXXX-XXXX (base32 alphabet, no ambiguous chars)
+        alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+        raw = "".join(secrets.choice(alphabet) for _ in range(8))
+        formatted = f"{raw[:4]}-{raw[4:]}"
+        codes.append({"code": formatted, "hash": _hash_backup_code(formatted)})
+    return codes
+
+
+def verify_backup_code(stored_hash: str, supplied_code: str) -> bool:
+    """Constant-time comparison of a supplied backup code against a stored hash."""
+    if not stored_hash or not supplied_code:
+        return False
+    return hmac.compare_digest(stored_hash, _hash_backup_code(supplied_code))

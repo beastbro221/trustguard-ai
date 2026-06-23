@@ -1,0 +1,125 @@
+// mvp/Login.js — MVP login + register screen.
+
+import React, { useState, useRef } from "react";
+import { login, register, getUserProfile, submitBiometrics } from "../services/api";
+import { createBiometricsCollector } from "./biometrics";
+
+function Shield() {
+  return (
+    <svg viewBox="0 0 40 40" fill="none">
+      <path d="M20 2L4 9v11c0 9.4 6.8 18.2 16 20.4C29.2 38.2 36 29.4 36 20V9L20 2z" fill="url(#sg)" />
+      <path d="M14 20l4 4 8-8" stroke="#fff" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+      <defs>
+        <linearGradient id="sg" x1="4" y1="2" x2="36" y2="40">
+          <stop offset="0%" stopColor="#00e5a0" />
+          <stop offset="100%" stopColor="#00b4d8" />
+        </linearGradient>
+      </defs>
+    </svg>
+  );
+}
+
+export default function Login({ onSuccess, onBack, initialMode = "login" }) {
+  const [mode, setMode]         = useState(initialMode); // login | register
+  const [username, setUsername] = useState("");
+  const [email, setEmail]       = useState("");
+  const [password, setPassword] = useState("");
+  const [loading, setLoading]   = useState(false);
+  const [error, setError]       = useState("");
+  const [notice, setNotice]     = useState("");
+  const bio = useRef(createBiometricsCollector());
+
+  async function handleSubmit(e) {
+    e.preventDefault();
+    setError(""); setNotice(""); setLoading(true);
+    try {
+      if (mode === "register") {
+        await register(username, email, password);
+        setNotice("Account created. If email verification is enabled, verify before logging in.");
+        setMode("login");
+      } else {
+        const assessment = await login(username, password);
+        // Submit behavioral biometrics captured during the login (best-effort).
+        if (bio.current.hasData()) {
+          submitBiometrics(bio.current.payload()).catch(() => {});
+        }
+        // Fetch role/profile so the shell can gate the admin views.
+        let profile = {};
+        try { profile = await getUserProfile(); } catch (_) {}
+        onSuccess({ ...assessment, ...profile });
+      }
+    } catch (err) {
+      setError(err.message || "Request failed.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <div className="mvp-root mvp-login">
+      <div className="brand">
+        <Shield />
+        <h1>TrustGuard <span>AI</span></h1>
+        <p>Zero Trust Identity · MVP</p>
+      </div>
+
+      <div className="login-card">
+        <h2>{mode === "login" ? "Secure Sign-In" : "Create Account"}</h2>
+        <p className="sub">Identity is validated continuously — not just at login.</p>
+
+        <form onSubmit={handleSubmit}
+              onKeyDown={e => bio.current.onKeyDown(e)}
+              onKeyUp={e => bio.current.onKeyUp(e)}
+              onMouseMove={e => bio.current.onMouseMove(e)}
+              onClick={() => bio.current.onClick()}>
+          <div className="fld">
+            <label>{mode === "login" ? "Username or Email" : "Username"}</label>
+            <input value={username} onChange={e => setUsername(e.target.value)}
+                   placeholder="admin" required autoComplete="username" />
+          </div>
+
+          {mode === "register" && (
+            <div className="fld">
+              <label>Email</label>
+              <input type="email" value={email} onChange={e => setEmail(e.target.value)}
+                     placeholder="you@company.com" required autoComplete="email" />
+            </div>
+          )}
+
+          <div className="fld">
+            <label>Password</label>
+            <input type="password" value={password} onChange={e => setPassword(e.target.value)}
+                   placeholder="••••••••" required
+                   autoComplete={mode === "login" ? "current-password" : "new-password"} />
+          </div>
+
+          {error  && <div className="mvp-error">{error}</div>}
+          {notice && <div className="mvp-banner mvp-banner--mfa">{notice}</div>}
+
+          <button className="btn-primary" disabled={loading}>
+            {loading ? "Please wait…" : mode === "login" ? "Sign In →" : "Create Account →"}
+          </button>
+        </form>
+
+        <div className="login-toggle">
+          {mode === "login" ? (
+            <>No account? <button className="link-btn" onClick={() => { setMode("register"); setError(""); }}>Register</button></>
+          ) : (
+            <>Have an account? <button className="link-btn" onClick={() => { setMode("login"); setError(""); }}>Sign in</button></>
+          )}
+        </div>
+
+        {mode === "login" && (
+          <p className="login-hint">
+            Demo accounts (password <strong>password123</strong>):<br />
+            <strong>admin</strong> · <strong>analyst</strong> · <strong>employee</strong>
+          </p>
+        )}
+
+        {onBack && (
+          <p className="login-hint"><button className="link-btn" onClick={onBack}>← Back to home</button></p>
+        )}
+      </div>
+    </div>
+  );
+}

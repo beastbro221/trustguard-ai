@@ -7,8 +7,13 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models.mfa import MFAEnrollment
-from app.services.mfa import generate_enrollment, verify_code
+from app.models.mfa import MFAEnrollment, MFABackupCode
+from app.services.mfa import (
+    generate_enrollment,
+    verify_code,
+    generate_backup_codes,
+    verify_backup_code,
+)
 from app.utils.security import get_current_user
 
 router = APIRouter(prefix="/mfa", tags=["MFA"])
@@ -118,3 +123,138 @@ def disable_mfa(
     db.delete(enrollment)
     db.commit()
     return {"message": "MFA disabled"}
+
+
+# ── Phase 1: Backup recovery codes ────────────────────────────────────────────
+
+class BackupCodeVerifyRequest(BaseModel):
+    code: str
+
+
+@router.post("/backup-codes/generate")
+def generate_recovery_codes(
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    """
+    Generate 10 single-use recovery codes (Phase 1).
+
+    Any previously issued (unused) codes are invalidated. The plaintext codes are
+    returned ONCE here — only salted SHA-256 hashes are stored server-side.
+    """
+    enrollment = db.query(MFAEnrollment).filter(
+        MFAEnrollment.user_id == current_user.id
+    ).first()
+    if not enrollment or not enrollment.is_verified:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Verify TOTP MFA before generating backup codes",
+        )
+
+    # Invalidate old codes
+    db.query(MFABackupCode).filter(
+        MFABackupCode.user_id == current_user.id
+    ).delete()
+
+    generated = generate_backup_codes(10)
+    for item in generated:
+        db.add(MFABackupCode(user_id=current_user.id, code_hash=item["hash"]))
+    db.commit()
+
+    return {
+        "codes": [g["code"] for g in generated],
+        "count": len(generated),
+        "message": "Store these codes securely. Each works once and won't be shown again.",
+    }
+
+
+@router.get("/backup-codes/status")
+def backup_codes_status(
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    """Return how many unused recovery codes remain."""
+    total = db.query(MFABackupCode).filter(
+        MFABackupCode.user_id == current_user.id
+    ).count()
+    remaining = db.query(MFABackupCode).filter(
+        MFABackupCode.user_id == current_user.id,
+        MFABackupCode.is_used == False,
+    ).count()
+    return {"total": total, "remaining": remaining, "generated": total > 0}
+
+
+@router.post("/backup-codes/verify")
+def verify_recovery_code(
+    body: BackupCodeVerifyRequest,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    """Consume a single-use recovery code (MFA fallback when TOTP/key unavailable)."""
+    unused = db.query(MFABackupCode).filter(
+        MFABackupCode.user_id == current_user.id,
+        MFABackupCode.is_used == False,
+    ).all()
+
+    for record in unused:
+        if verify_backup_code(record.code_hash, body.code):
+            record.is_used = True
+            record.used_at = datetime.now(timezone.utc)
+            db.commit()
+            remaining = sum(1 for r in unused if not r.is_used)
+            return {"verified": True, "remaining": remaining}
+
+    raise HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Invalid or already-used recovery code",
+    )
+
+
+# ── Phase 2: Email OTP ────────────────────────────────────────────────────────
+
+import hashlib as _hashlib
+import secrets as _secrets
+from datetime import timedelta as _timedelta
+from app.services.email_service import send_email_otp
+
+
+def _hash_otp(code: str) -> str:
+    from app.config import settings as _s
+    return _hashlib.sha256(f"{_s.SECRET_KEY}:{code}".encode()).hexdigest()
+
+
+class EmailOtpVerifyRequest(BaseModel):
+    code: str
+
+
+@router.post("/email/send")
+def send_email_otp_code(db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    """Generate and email a 6-digit one-time code to the current user."""
+    code = f"{_secrets.randbelow(1_000_000):06d}"
+    current_user.email_otp_code = _hash_otp(code)
+    current_user.email_otp_expires = datetime.now(timezone.utc) + _timedelta(minutes=10)
+    db.commit()
+    sent = send_email_otp(current_user.email, code)
+    return {"message": f"Verification code sent to {current_user.email}.", "email_sent": sent}
+
+
+@router.post("/email/verify")
+def verify_email_otp_code(
+    body: EmailOtpVerifyRequest,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    """Verify the emailed OTP code."""
+    if not current_user.email_otp_code or not current_user.email_otp_expires:
+        raise HTTPException(status_code=400, detail="No code requested. Request one first.")
+    expires = current_user.email_otp_expires
+    if expires.tzinfo is None:
+        expires = expires.replace(tzinfo=timezone.utc)
+    if expires < datetime.now(timezone.utc):
+        raise HTTPException(status_code=400, detail="Code expired. Request a new one.")
+    if _hash_otp(body.code.strip()) != current_user.email_otp_code:
+        raise HTTPException(status_code=401, detail="Invalid code.")
+    current_user.email_otp_code = None
+    current_user.email_otp_expires = None
+    db.commit()
+    return {"verified": True, "method": "email_otp"}

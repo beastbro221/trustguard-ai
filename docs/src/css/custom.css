@@ -1,0 +1,52 @@
+/**
+ * TrustGuard AI — Docusaurus custom theme overrides.
+ * Dark cybersecurity aesthetic matching the main application.
+ */
+
+:root {
+  --ifm-color-primary: #00b4d8;
+  --ifm-color-primary-dark: #0099b8;
+  --ifm-color-primary-darker: #008fad;
+  --ifm-color-primary-darkest: #00768f;
+  --ifm-color-primary-light: #1ec0e0;
+  --ifm-color-primary-lighter: #33c6e3;
+  --ifm-color-primary-lightest: #5dd4ea;
+  --ifm-font-family-base: 'Inter', system-ui, -apple-system, sans-serif;
+  --ifm-font-family-monospace: 'JetBrains Mono', SFMono-Regular, monospace;
+}
+
+[data-theme='dark'] {
+  --ifm-color-primary: #00e5a0;
+  --ifm-color-primary-dark: #00cc8e;
+  --ifm-color-primary-darker: #00bf85;
+  --ifm-color-primary-darkest: #009e6d;
+  --ifm-color-primary-light: #1aeaac;
+  --ifm-color-primary-lighter: #33edb5;
+  --ifm-color-primary-lightest: #66f3cb;
+  --ifm-background-color: #080e1a;
+  --ifm-background-surface-color: #0d1526;
+}
+
+/* Code blocks */
+.prism-code {
+  border: 1px solid rgba(0, 180, 216, 0.15);
+  border-radius: 8px;
+}
+
+/* Tables */
+table {
+  border-collapse: collapse;
+}
+
+table th {
+  background: rgba(0, 180, 216, 0.08);
+}
+
+/* Admonitions */
+.alert--info {
+  border-left-color: #00b4d8;
+}
+
+.alert--warning {
+  border-left-color: #f5a623;
+}

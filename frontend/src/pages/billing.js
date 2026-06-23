@@ -1,7 +1,10 @@
-// pages/billing.js — Billing & Usage Management: subscription tiers, MAU tracking, invoices.
+// pages/billing.js — Billing & Usage Management with Stripe integration.
 
 import React, { useState, useEffect } from "react";
-import { getBillingPlans, getBillingUsage, getBillingInvoices } from "../services/api";
+import {
+  getBillingPlans, getBillingUsage, getBillingInvoices,
+  createCheckoutSession, createPortalSession, getSubscription,
+} from "../services/api";
 
 const PLAN_ICONS = { free: "🌱", pro: "⚡", enterprise: "🏢" };
 const PLAN_COLORS = { free: "#8ba5c5", pro: "#00b4d8", enterprise: "#00e5a0" };
@@ -10,26 +13,78 @@ export default function Billing() {
   const [plans, setPlans] = useState([]);
   const [usage, setUsage] = useState(null);
   const [invoices, setInvoices] = useState([]);
+  const [subscription, setSubscription] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [upgradeLoading, setUpgradeLoading] = useState(null);
+  const [portalLoading, setPortalLoading] = useState(false);
 
   useEffect(() => {
     async function load() {
       try {
-        const [p, u, inv] = await Promise.all([
+        const [p, u, inv, sub] = await Promise.all([
           getBillingPlans().catch(() => []),
           getBillingUsage().catch(() => null),
           getBillingInvoices().catch(() => []),
+          getSubscription().catch(() => null),
         ]);
-        setPlans(p); setUsage(u); setInvoices(inv);
+        setPlans(p); setUsage(u); setInvoices(inv); setSubscription(sub);
       } catch (_) {}
       setLoading(false);
     }
     load();
   }, []);
 
+  // ── Stripe Checkout ───────────────────────────────────────────────────────
+  async function handleUpgrade(plan) {
+    const priceId = plan.stripe_price_id;
+    const orgId = subscription?.org_id || usage?.org_id;
+
+    if (!priceId) {
+      alert(plan.tier === "enterprise"
+        ? "Contact sales for Enterprise pricing."
+        : "Stripe billing is not yet configured. Contact your administrator.");
+      return;
+    }
+    if (!orgId) {
+      alert("Create an organization first before upgrading.");
+      return;
+    }
+
+    setUpgradeLoading(plan.tier);
+    try {
+      const result = await createCheckoutSession(orgId, priceId);
+      if (result.checkout_url) {
+        window.location.href = result.checkout_url;
+      }
+    } catch (err) {
+      alert("Failed to create checkout session: " + err.message);
+    } finally {
+      setUpgradeLoading(null);
+    }
+  }
+
+  // ── Stripe Customer Portal ────────────────────────────────────────────────
+  async function handleManageSubscription() {
+    const orgId = subscription?.org_id || usage?.org_id;
+    if (!orgId) return;
+
+    setPortalLoading(true);
+    try {
+      const result = await createPortalSession(orgId);
+      if (result.portal_url) {
+        window.location.href = result.portal_url;
+      }
+    } catch (err) {
+      alert("Failed to open billing portal: " + err.message);
+    } finally {
+      setPortalLoading(false);
+    }
+  }
+
   if (loading) return <div className="page-loading">Loading billing data…</div>;
 
   const currentPlan = usage?.current_plan || "free";
+  const hasStripe = usage?.stripe?.customer_id;
 
   return (
     <div className="billing-page">
@@ -38,13 +93,38 @@ export default function Billing() {
           <h1 className="page-title">Billing & Usage</h1>
           <p className="page-subtitle">Manage your subscription, track usage metrics, and view invoices.</p>
         </div>
-        <div className="billing-badge">
-          <span className="billing-badge-icon">{PLAN_ICONS[currentPlan]}</span>
-          <span className="billing-badge-name" style={{ color: PLAN_COLORS[currentPlan] }}>
-            {usage?.plan_name || "Free"} Plan
-          </span>
+        <div className="billing-header-actions">
+          <div className="billing-badge">
+            <span className="billing-badge-icon">{PLAN_ICONS[currentPlan]}</span>
+            <span className="billing-badge-name" style={{ color: PLAN_COLORS[currentPlan] }}>
+              {usage?.plan_name || "Free"} Plan
+            </span>
+          </div>
+          {hasStripe && (
+            <button
+              className="btn btn--secondary btn--sm"
+              onClick={handleManageSubscription}
+              disabled={portalLoading}
+            >
+              {portalLoading ? <span className="spinner" /> : "⚙️"} Manage Subscription
+            </button>
+          )}
         </div>
       </div>
+
+      {/* Subscription Status Banner */}
+      {subscription?.subscription_status === "past_due" && (
+        <div className="billing-alert billing-alert--danger">
+          <span className="billing-alert-icon">⚠️</span>
+          <div>
+            <strong>Payment Failed</strong>
+            <p>Your last payment could not be processed. Please update your payment method to avoid service interruption.</p>
+          </div>
+          <button className="btn btn--danger btn--sm" onClick={handleManageSubscription}>
+            Update Payment →
+          </button>
+        </div>
+      )}
 
       {/* Usage Overview */}
       {usage && (
@@ -104,7 +184,15 @@ export default function Billing() {
               <h2 className="sec-section-title">Stripe Billing</h2>
               <p className="sec-section-sub">Automated subscription management via Stripe.</p>
             </div>
-            <span className="defense-status" style={{ color: "#00e5a0" }}>● {usage.stripe.status}</span>
+            <span
+              className="defense-status"
+              style={{
+                color: usage.stripe.status === "active" ? "#00e5a0"
+                  : usage.stripe.status === "past_due" ? "#ff6b35" : "#8ba5c5"
+              }}
+            >
+              ● {usage.stripe.status}
+            </span>
           </div>
           <div className="billing-stripe-grid">
             <div className="billing-stripe-item">
@@ -113,11 +201,11 @@ export default function Billing() {
             </div>
             <div className="billing-stripe-item">
               <span className="app-label">Subscription ID</span>
-              <code className="app-cred-code">{usage.stripe.subscription_id}</code>
+              <code className="app-cred-code">{usage.stripe.subscription_id || "—"}</code>
             </div>
             <div className="billing-stripe-item">
               <span className="app-label">Next Invoice</span>
-              <span className="app-value">{usage.stripe.next_invoice}</span>
+              <span className="app-value">{usage.stripe.next_invoice || "—"}</span>
             </div>
             <div className="billing-stripe-item">
               <span className="app-label">Amount Due</span>
@@ -136,6 +224,7 @@ export default function Billing() {
           {plans.map(plan => {
             const isActive = plan.tier === currentPlan;
             const color = PLAN_COLORS[plan.tier] || "#8ba5c5";
+            const isUpgrade = plan.price_monthly > (plans.find(p => p.tier === currentPlan)?.price_monthly || 0);
             return (
               <div
                 className={`billing-plan-card ${isActive ? "billing-plan--active" : ""}`}
@@ -173,8 +262,16 @@ export default function Billing() {
                   ))}
                 </div>
                 {!isActive && (
-                  <button className="btn btn--primary btn--full" style={{ marginTop: 16 }}>
-                    {plan.price_monthly > (plans.find(p => p.tier === currentPlan)?.price_monthly || 0) ? "Upgrade" : "Downgrade"} →
+                  <button
+                    className={`btn ${isUpgrade ? "btn--primary" : "btn--secondary"} btn--full`}
+                    style={{ marginTop: 16 }}
+                    onClick={() => handleUpgrade(plan)}
+                    disabled={upgradeLoading === plan.tier}
+                  >
+                    {upgradeLoading === plan.tier
+                      ? <><span className="spinner" /> Processing…</>
+                      : `${isUpgrade ? "Upgrade" : "Downgrade"} →`
+                    }
                   </button>
                 )}
               </div>
@@ -199,6 +296,11 @@ export default function Billing() {
                 <span className={`billing-invoice-status billing-invoice--${inv.status}`}>
                   {inv.status === "paid" ? "✓ Paid" : "○ Pending"}
                 </span>
+                {inv.pdf_url && inv.pdf_url !== "#" && (
+                  <a href={inv.pdf_url} target="_blank" rel="noopener noreferrer" className="btn btn--ghost btn--sm">
+                    PDF ↗
+                  </a>
+                )}
               </div>
             ))}
           </div>

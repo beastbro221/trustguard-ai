@@ -29,10 +29,33 @@ class User(Base):
     hashed_password  = Column(String(256), nullable=False)
     role             = Column(Enum(UserRole), default=UserRole.user, nullable=False)
     is_active        = Column(Boolean, default=True)
+    is_superadmin    = Column(Boolean, default=False)  # Platform owner (Phase 3)
+    is_quarantined   = Column(Boolean, default=False)  # SOC isolation (Analyst panel)
     failed_attempts  = Column(Integer, default=0)   # reset on successful login
     last_ip          = Column(String(64), nullable=True)
     created_at       = Column(DateTime(timezone=True), server_default=func.now())
     last_login       = Column(DateTime(timezone=True), nullable=True)
+
+    # ── Email verification (Phase 2) ─────────────────────────────────────────
+    email_verified       = Column(Boolean, default=False)
+    email_verify_token   = Column(String(256), nullable=True)
+    email_verify_expires = Column(DateTime(timezone=True), nullable=True)
+
+    # ── Password reset (Phase 1) ─────────────────────────────────────────────
+    password_reset_token   = Column(String(256), nullable=True)
+    password_reset_expires = Column(DateTime(timezone=True), nullable=True)
+
+    # ── Email OTP MFA (Phase 2) ──────────────────────────────────────────────
+    email_otp_code    = Column(String(128), nullable=True)
+    email_otp_expires = Column(DateTime(timezone=True), nullable=True)
+
+    # ── Session revocation (Phase 1 — offboarding) ───────────────────────────
+    # JWTs issued before this timestamp are rejected. Set on offboarding/logout-all.
+    tokens_valid_after = Column(DateTime(timezone=True), nullable=True)
+
+    # ── Legal consent tracking (Phase 6) ─────────────────────────────────────
+    tos_accepted_at = Column(DateTime(timezone=True), nullable=True)
+    tos_accepted_ip = Column(String(64), nullable=True)
 
     # Relationships
     sessions    = relationship("ActiveSession", back_populates="user", cascade="all, delete-orphan")
@@ -53,6 +76,10 @@ class ActiveSession(Base):
     trust_score     = Column(Float, default=100.0)
     risk_level      = Column(String(16), default="Low")
     ip_address      = Column(String(64), nullable=True)
+    device          = Column(String(120), nullable=True)  # "Chrome on Windows" (MVP)
+    country         = Column(String(64), nullable=True)    # IP-derived country (MVP)
+    anomaly_score   = Column(Float, default=0.0)           # Isolation Forest score (explainability)
+    factors_json    = Column(Text, nullable=True)          # JSON breakdown of risk factors
     is_active       = Column(Boolean, default=True)
     anomaly_count   = Column(Integer, default=0)
     created_at      = Column(DateTime(timezone=True), server_default=func.now())

@@ -1,27 +1,35 @@
 # config.py — All settings loaded from .env via pydantic-settings.
+#
+# Sections: App, Database, Security, Trust Engine, CORS, Stripe,
+#           Email (Resend), AWS/S3, Redis, Sentry.
 
 from functools import lru_cache
 from pydantic_settings import BaseSettings
 from pydantic import field_validator
-from typing import Union
+from typing import Optional, Union
 
 
 class Settings(BaseSettings):
+    # ── Application ───────────────────────────────────────────────────────────
     APP_NAME: str = "TrustGuard AI"
-    APP_VERSION: str = "1.0.0"
+    APP_VERSION: str = "2.0.0"
     DEBUG: bool = True
 
+    # ── Database ──────────────────────────────────────────────────────────────
     DATABASE_URL: str = "postgresql+psycopg://trustguard_user:trustguard_pass@postgres:5432/trustguard_db"
 
+    # ── Security ──────────────────────────────────────────────────────────────
     SECRET_KEY: str = "trustguard-dev-secret-key-change-in-production"
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
 
+    # ── Trust Engine ──────────────────────────────────────────────────────────
     INITIAL_TRUST_SCORE: int = 100
     SESSION_KILL_THRESHOLD: int = 30
     ANOMALY_PENALTY: int = 25
     SUSPICIOUS_PENALTY: int = 15
 
+    # ── CORS ──────────────────────────────────────────────────────────────────
     # Accepts either a JSON list OR a comma-separated string from .env
     ALLOWED_ORIGINS: Union[list[str], str] = [
         "http://localhost:3000",
@@ -32,9 +40,50 @@ class Settings(BaseSettings):
     @classmethod
     def parse_origins(cls, v):
         if isinstance(v, str):
-            # Handle comma-separated: "http://a.com,http://b.com"
             return [o.strip() for o in v.split(",") if o.strip()]
         return v
+
+    # ── Stripe (Phase 1) ─────────────────────────────────────────────────────
+    STRIPE_SECRET_KEY: str = ""
+    STRIPE_WEBHOOK_SECRET: str = ""
+    STRIPE_PRICE_PRO: str = ""          # Stripe Price ID for Pro plan
+    STRIPE_PRICE_ENTERPRISE: str = ""   # Stripe Price ID for Enterprise plan
+    FRONTEND_URL: str = "http://localhost:3000"
+
+    # ── Razorpay (Phase 5 — multi billing) ───────────────────────────────────
+    RAZORPAY_KEY_ID: str = ""
+    RAZORPAY_KEY_SECRET: str = ""
+    RAZORPAY_WEBHOOK_SECRET: str = ""
+    RAZORPAY_PLAN_PRO: str = ""          # Razorpay Plan ID for Pro
+    RAZORPAY_PLAN_ENTERPRISE: str = ""   # Razorpay Plan ID for Enterprise
+
+    # ── WebAuthn / FIDO2 (Phase 1) ───────────────────────────────────────────
+    WEBAUTHN_RP_ID: str = "localhost"            # relying party id = domain
+    WEBAUTHN_RP_NAME: str = "TrustGuard AI"
+    WEBAUTHN_ORIGIN: str = "http://localhost:3000"
+
+    # ── Superadmin bootstrap (Phase 3) ───────────────────────────────────────
+    SUPERADMIN_EMAIL: str = "superadmin@trustguard.ai"
+
+    # ── Email — Resend (Phase 2) ─────────────────────────────────────────────
+    RESEND_API_KEY: str = ""
+    EMAIL_FROM: str = "TrustGuard AI <noreply@trustguard.ai>"
+
+    # ── AWS / S3 (Phase 2) ───────────────────────────────────────────────────
+    AWS_S3_BUCKET: str = ""
+    AWS_ACCESS_KEY_ID: str = ""
+    AWS_SECRET_ACCESS_KEY: str = ""
+    AWS_REGION: str = "us-east-1"
+
+    # ── Redis (Phase 3 + 4) ──────────────────────────────────────────────────
+    REDIS_URL: str = "redis://redis:6379/0"
+
+    # ── Sentry (Phase 5) ─────────────────────────────────────────────────────
+    SENTRY_DSN: str = ""
+
+    # ── Secrets Management (Phase 4) ─────────────────────────────────────────
+    USE_AWS_SECRETS: bool = False
+    AWS_SECRETS_NAME: str = "trustguard/production"
 
     class Config:
         env_file = ".env"

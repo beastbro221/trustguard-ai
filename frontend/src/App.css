@@ -2539,3 +2539,353 @@ body {
   .billing-storage { flex-direction: column; }
   .penalty-row { grid-template-columns: 1fr 1fr; }
 }
+
+
+/* ══════════════════════════════════════════════════════════════════
+   LEGAL PAGES — Terms of Service, Privacy Policy, DPA
+   ═══════════════════════════════════════════════════════════════ */
+
+.legal-page {
+  min-height: 100vh;
+  display: flex;
+  justify-content: center;
+  padding: 60px 24px;
+  background: radial-gradient(ellipse 70% 60% at 50% 0%, rgba(0, 180, 216, 0.06) 0%, transparent 70%),
+              var(--bg-base);
+}
+
+.legal-container {
+  max-width: 780px;
+  width: 100%;
+  animation: fadeUp 0.4s ease both;
+}
+
+.legal-title {
+  font-size: 2.2rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  margin-bottom: 8px;
+  background: linear-gradient(135deg, var(--accent-teal), var(--accent-green));
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+.legal-updated {
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  margin-bottom: 40px;
+  letter-spacing: 0.04em;
+}
+
+.legal-section {
+  margin-bottom: 36px;
+  padding-bottom: 36px;
+  border-bottom: 1px solid var(--border);
+}
+
+.legal-section:last-child {
+  border-bottom: none;
+}
+
+.legal-section h2 {
+  font-size: 1.25rem;
+  font-weight: 600;
+  color: var(--accent-teal);
+  margin-bottom: 14px;
+}
+
+.legal-section h3 {
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-top: 16px;
+  margin-bottom: 10px;
+}
+
+.legal-section p {
+  font-size: 0.95rem;
+  color: var(--text-secondary);
+  line-height: 1.7;
+  margin-bottom: 12px;
+}
+
+.legal-section ul {
+  list-style: none;
+  padding: 0;
+  margin-bottom: 12px;
+}
+
+.legal-section ul li {
+  position: relative;
+  font-size: 0.92rem;
+  color: var(--text-secondary);
+  line-height: 1.7;
+  padding-left: 24px;
+  margin-bottom: 6px;
+}
+
+.legal-section ul li::before {
+  content: "›";
+  position: absolute;
+  left: 6px;
+  color: var(--accent-teal);
+  font-weight: 700;
+  font-size: 1.1rem;
+}
+
+.legal-section a {
+  color: var(--accent-teal);
+  text-decoration: none;
+  border-bottom: 1px solid rgba(0, 180, 216, 0.3);
+  transition: border-color 0.2s;
+}
+
+.legal-section a:hover {
+  border-bottom-color: var(--accent-teal);
+}
+
+.legal-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 16px 0;
+  font-size: 0.88rem;
+}
+
+.legal-table th {
+  text-align: left;
+  background: var(--bg-elevated);
+  color: var(--accent-teal);
+  font-weight: 600;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+}
+
+.legal-table td {
+  padding: 10px 14px;
+  color: var(--text-secondary);
+  border: 1px solid var(--border);
+}
+
+.legal-table tr:hover td {
+  background: rgba(0, 180, 216, 0.03);
+}
+
+
+/* ══════════════════════════════════════════════════════════════════
+   BILLING — Alerts & Header Actions
+   ═══════════════════════════════════════════════════════════════ */
+
+.billing-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.billing-alert {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 16px 20px;
+  border-radius: var(--radius-md);
+  margin-bottom: 24px;
+  animation: fadeUp 0.3s ease both;
+}
+
+.billing-alert--danger {
+  background: rgba(255, 45, 85, 0.08);
+  border: 1px solid rgba(255, 45, 85, 0.3);
+}
+
+.billing-alert--warning {
+  background: rgba(245, 166, 35, 0.08);
+  border: 1px solid rgba(245, 166, 35, 0.3);
+}
+
+.billing-alert-icon {
+  font-size: 1.5rem;
+  flex-shrink: 0;
+}
+
+.billing-alert strong {
+  display: block;
+  color: var(--accent-red);
+  font-size: 0.95rem;
+  margin-bottom: 4px;
+}
+
+.billing-alert p {
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+  margin: 0;
+  line-height: 1.5;
+}
+
+.billing-alert .btn {
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+/* ── Billing Stripe grid ──────────────────────────────────────── */
+
+.billing-stripe-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.billing-stripe-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+@media (max-width: 600px) {
+  .billing-stripe-grid { grid-template-columns: 1fr; }
+  .billing-header-actions { flex-direction: column; align-items: flex-start; gap: 10px; }
+  .billing-alert { flex-direction: column; text-align: center; }
+  .billing-alert .btn { margin-left: 0; }
+  .legal-container { padding: 0 8px; }
+  .legal-title { font-size: 1.6rem; }
+}
+
+
+/* ══════════════════════════════════════════════════════════════════
+   ONBOARDING WIZARD
+   ═══════════════════════════════════════════════════════════════ */
+
+.onboarding-page {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 40px 20px;
+  background: radial-gradient(ellipse 70% 60% at 50% 20%, rgba(0, 180, 216, 0.07) 0%, transparent 70%),
+              var(--bg-base);
+}
+
+.onboarding-container {
+  width: 100%;
+  max-width: 520px;
+  animation: fadeUp 0.4s ease both;
+}
+
+/* Progress stepper */
+.onboarding-progress {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 32px;
+  margin-bottom: 32px;
+}
+
+.onboarding-step {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  opacity: 0.35;
+  transition: opacity 0.3s;
+}
+
+.onboarding-step--active {
+  opacity: 1;
+}
+
+.onboarding-step-icon {
+  width: 40px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--bg-elevated);
+  border: 2px solid var(--border);
+  font-size: 1rem;
+  transition: all 0.3s;
+}
+
+.onboarding-step--active .onboarding-step-icon {
+  border-color: var(--accent-teal);
+  background: rgba(0, 180, 216, 0.12);
+}
+
+.onboarding-step-label {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  letter-spacing: 0.04em;
+}
+
+.onboarding-step--active .onboarding-step-label {
+  color: var(--text-secondary);
+}
+
+/* Card */
+.onboarding-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 40px 36px;
+  box-shadow: var(--shadow-card), var(--shadow-glow);
+}
+
+.onboarding-title {
+  font-size: 1.4rem;
+  font-weight: 700;
+  margin-bottom: 8px;
+}
+
+.onboarding-sub {
+  font-size: 0.88rem;
+  color: var(--text-muted);
+  margin-bottom: 24px;
+  line-height: 1.6;
+}
+
+.onboarding-sub strong {
+  color: var(--accent-teal);
+}
+
+/* Verify screen */
+.onboarding-verify {
+  text-align: center;
+}
+
+.onboarding-verify-icon {
+  font-size: 3.5rem;
+  margin-bottom: 16px;
+}
+
+.onboarding-verify-tip {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 14px;
+  margin-bottom: 24px;
+}
+
+.onboarding-verify-tip p {
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  margin: 0;
+}
+
+/* Done screen */
+.onboarding-done {
+  text-align: center;
+}
+
+.onboarding-done-icon {
+  font-size: 4rem;
+  margin-bottom: 16px;
+  animation: pulse 2s ease infinite;
+}
+
+@media (max-width: 500px) {
+  .onboarding-progress { gap: 16px; }
+  .onboarding-step-label { display: none; }
+  .onboarding-card { padding: 28px 22px; }
+}
