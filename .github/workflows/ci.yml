@@ -1,4 +1,4 @@
-name: CI/CD — TrustGuard AI
+﻿name: CI/CD â€” TrustGuard AI
 
 on:
   push:
@@ -8,10 +8,10 @@ on:
 
 env:
   PYTHON_VERSION: "3.11"
-  NODE_VERSION: "20"
+  NODE_VERSION: "22"
 
 jobs:
-  # ── Backend Tests ─────────────────────────────────────────────────────────
+  # â”€â”€ Backend Tests â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   test-backend:
     name: Backend Tests
     runs-on: ubuntu-latest
@@ -48,7 +48,7 @@ jobs:
       DEBUG: "true"
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Set up Python ${{ env.PYTHON_VERSION }}
         uses: actions/setup-python@v5
@@ -72,7 +72,7 @@ jobs:
       - name: Run tests
         run: |
           cd backend
-          python -m pytest tests/ -v --tb=short 2>/dev/null || echo "No tests yet — add tests to backend/tests/"
+          python -m pytest tests/ -v --tb=short 2>/dev/null || echo "No tests yet â€” add tests to backend/tests/"
 
       - name: Lint check
         run: |
@@ -80,16 +80,16 @@ jobs:
           pip install ruff
           ruff check app/ --select=E,F,W --ignore=E501 || true
 
-  # ── Frontend Tests ────────────────────────────────────────────────────────
+  # â”€â”€ Frontend Tests â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   test-frontend:
     name: Frontend Tests
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Set up Node.js ${{ env.NODE_VERSION }}
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
@@ -104,14 +104,14 @@ jobs:
       - name: Build check
         run: cd frontend && npm run build
 
-  # ── Docker Build ──────────────────────────────────────────────────────────
+  # â”€â”€ Docker Build â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   docker-build:
     name: Docker Build
     runs-on: ubuntu-latest
     needs: [test-backend, test-frontend]
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Build backend image
         run: docker build -t trustguard-backend:ci ./backend
@@ -119,7 +119,7 @@ jobs:
       - name: Build frontend image
         run: docker build -t trustguard-frontend:ci ./frontend
 
-  # ── Deploy (main branch only) ─────────────────────────────────────────────
+  # â”€â”€ Deploy (main branch only) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   deploy:
     name: Deploy
     runs-on: ubuntu-latest
@@ -127,19 +127,19 @@ jobs:
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Deploy placeholder
         run: |
-          echo "╔══════════════════════════════════════════╗"
-          echo "║  Deploy step — configure for your host   ║"
-          echo "║                                          ║"
-          echo "║  Options:                                ║"
-          echo "║  • AWS ECS / Fargate                     ║"
-          echo "║  • DigitalOcean App Platform              ║"
-          echo "║  • Railway / Fly.io                       ║"
-          echo "║  • Self-hosted with docker-compose        ║"
-          echo "╚══════════════════════════════════════════╝"
+          echo "â•”â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•—"
+          echo "â•‘  Deploy step â€” configure for your host   â•‘"
+          echo "â•‘                                          â•‘"
+          echo "â•‘  Options:                                â•‘"
+          echo "â•‘  â€¢ AWS ECS / Fargate                     â•‘"
+          echo "â•‘  â€¢ DigitalOcean App Platform              â•‘"
+          echo "â•‘  â€¢ Railway / Fly.io                       â•‘"
+          echo "â•‘  â€¢ Self-hosted with docker-compose        â•‘"
+          echo "â•šâ•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•"
           echo ""
           echo "To configure deployment:"
           echo "1. Add secrets to GitHub repo settings"
