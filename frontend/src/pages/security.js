@@ -39,8 +39,9 @@ export default function Security() {
   }
 
   async function handleDisable() {
-    if (!window.confirm("Disable MFA? This reduces your account security.")) return;
-    try { await disableMFA(); setMsg("MFA disabled."); loadMFA(); } catch (e) { setErr(e.message); }
+    const confirmCode = window.prompt("Enter your current TOTP code to confirm:");
+    if (!confirmCode) return;
+    try { await disableMFA(confirmCode.trim()); setMsg("MFA disabled."); loadMFA(); } catch (e) { setErr(e.message); }
   }
 
   if (loading) return <div className="page-loading">Loading security settings…</div>;

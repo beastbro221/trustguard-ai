@@ -59,8 +59,9 @@ export default function MfaCenter() {
     catch (e) { setError(e.message); }
   }
   async function turnOff() {
-    if (!window.confirm("Disable authenticator MFA?")) return;
-    try { await disableMFA(); setNotice("MFA disabled."); refresh(); } catch (e) { setError(e.message); }
+    const confirmCode = window.prompt("Enter your current TOTP code to disable MFA:");
+    if (!confirmCode) return;
+    try { await disableMFA(confirmCode.trim()); setNotice("MFA disabled."); refresh(); } catch (e) { setError(e.message); }
   }
   async function makeCodes() {
     setError("");

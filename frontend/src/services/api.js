@@ -23,7 +23,7 @@ function authHeaders() {
 
 async function handleResponse(res) {
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+  if (!res.ok) throw new Error(data.detail?.message || data.detail || `HTTP ${res.status}`);
   return data;
 }
 
@@ -225,8 +225,12 @@ export async function getMFAStatus() {
   return handleResponse(res);
 }
 
-export async function disableMFA() {
-  const res = await fetch(`${BASE}/mfa/disable`, { method: "DELETE", headers: authHeaders() });
+export async function disableMFA(code) {
+  const res = await fetch(`${BASE}/mfa/disable-confirm`, {
+    method: "POST",
+    headers: authHeaders(),
+    body: JSON.stringify({ code }),
+  });
   return handleResponse(res);
 }
 
