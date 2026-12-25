@@ -7,8 +7,9 @@ from sqlalchemy.orm import Session
 from typing import Optional
 
 from app.database import get_db
+from app.models.organization import OrgMembership
 from app.models.webhook import WebhookEndpoint
-from app.services.webhooks import send_test_event
+from app.services.webhooks import send_test_event, validate_webhook_url
 from app.utils.security import get_current_user
 
 router = APIRouter(prefix="/webhooks", tags=["Webhooks"])
@@ -27,6 +28,24 @@ def create_webhook(
     current_user=Depends(get_current_user),
 ):
     """Register a new webhook endpoint."""
+    # SSRF guard: reject non-HTTPS or private-IP targets.
+    try:
+        validate_webhook_url(body.url)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc))
+
+    # Org membership check: if org_id is supplied, caller must be an admin of that org.
+    if body.org_id is not None:
+        membership = db.query(OrgMembership).filter(
+            OrgMembership.org_id == body.org_id,
+            OrgMembership.user_id == current_user.id,
+            OrgMembership.role.in_(["owner", "admin"]),
+        ).first()
+        if not membership:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You must be an admin of the specified organization.",
+            )
     secret = f"whsec_{os.urandom(24).hex()}"
 
     wh = WebhookEndpoint(
@@ -107,6 +126,12 @@ def test_webhook(
     ).first()
     if not wh:
         raise HTTPException(status_code=404, detail="Webhook not found")
+
+    # Re-validate on test too — URL could theoretically be mutated in DB.
+    try:
+        validate_webhook_url(wh.url)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc))
 
     result = send_test_event(wh.url, wh.secret)
     return result
