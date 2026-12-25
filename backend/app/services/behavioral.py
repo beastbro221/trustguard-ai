@@ -93,40 +93,24 @@ def is_unusual_time(hour_utc: int) -> bool:
 
 # ── History lookups ───────────────────────────────────────────────────────────
 
-def _trusted_sessions(db: Session, user_id: int):
-    """Return a query for sessions that count as 'established trust' for this user.
-
-    Only sessions with trust_score > 75 (Low risk, fully allowed) are used as the
-    baseline.  Blocked or medium-risk sessions don't vouch for a device or country.
+def _seen_before(db: Session, user_id: int, column, value) -> bool:
     """
-    return db.query(ActiveSession).filter(
+    Return True if the value has been seen on a trusted session (score > 75),
+    OR if the user has no trusted sessions at all (first login — no baseline).
+    """
+    q = db.query(ActiveSession).filter(
         ActiveSession.user_id == user_id,
         ActiveSession.trust_score > 75,
     )
+    return q.first() is None or q.filter(column == value).first() is not None
 
 
 def is_new_device(db: Session, user_id: int, device: str) -> bool:
-    """
-    True if this device has not appeared in any trusted (score > 75) session.
-
-    First-login exception: if the user has NO trusted sessions at all, every
-    attribute is treated as known — they have no baseline to compare against,
-    so we don't penalise them on their very first login.
-    """
-    trusted = _trusted_sessions(db, user_id)
-    if trusted.first() is None:
-        return False   # first login — no baseline; don't penalise
-    return trusted.filter(ActiveSession.device == device).first() is None
+    return not _seen_before(db, user_id, ActiveSession.device, device)
 
 
 def is_new_country(db: Session, user_id: int, country: str) -> bool:
-    """True if this country has not appeared in any trusted session (ignoring Unknown)."""
-    if country == "Unknown":
-        return False
-    trusted = _trusted_sessions(db, user_id)
-    if trusted.first() is None:
-        return False   # first login — no baseline
-    return trusted.filter(ActiveSession.country == country).first() is None
+    return country != "Unknown" and not _seen_before(db, user_id, ActiveSession.country, country)
 
 
 def client_ip(request) -> Optional[str]:
