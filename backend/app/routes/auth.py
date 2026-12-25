@@ -118,6 +118,25 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
     ip = behavioral.client_ip(request)
     user_agent = request.headers.get("user-agent")
 
+    # Task 6: per-account rate limit — 5 failures in 15 minutes → 429.
+    if user:
+        _window = datetime.now(timezone.utc) - timedelta(minutes=15)
+        _recent_failures = (
+            db.query(AuditLog)
+            .filter(
+                AuditLog.user_id == user.id,
+                AuditLog.event_type == "LOGIN_FAILED",
+                AuditLog.created_at >= _window,
+            )
+            .count()
+        )
+        if _recent_failures >= 5:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Too many failed login attempts. Try again in 15 minutes.",
+                headers={"Retry-After": "900"},
+            )
+
     if not user or not verify_password(payload.password, user.hashed_password):
         # ── Phase 3: failed-login threat detection ───────────────────────────
         from app.services import threat_detection
