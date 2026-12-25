@@ -97,6 +97,9 @@ Frontend (React)  →  API Layer (FastAPI)  →  Risk Engine  →  PostgreSQL
 
 Demo data (sessions, alerts, incidents) is seeded automatically on startup.
 
+> **Note:** demo seeding is disabled by default. To enable it, add `DEMO_SEED=true`
+> to `backend/.env` (local dev only — never in production).
+
 ---
 
 ## Quick Start (Docker)
