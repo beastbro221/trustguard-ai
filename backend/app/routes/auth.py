@@ -1,6 +1,9 @@
 # routes/auth.py — Login, register, email verification, and /me endpoints.
 # Uses PyJWT (import jwt) — replaces python-jose.
 
+import hashlib
+import hmac
+import logging
 from datetime import datetime, timedelta, timezone
 
 import jwt
@@ -19,7 +22,10 @@ from app.services.risk_engine import apply_anomaly_penalty, build_trust_response
 from app.services import mvp_trust
 from app.services import behavioral
 from app.services import threat_intel
+from app.models.mfa import MFAEnrollment
+from app.services.mfa import verify_code
 from app.services.email_service import (
+    _send_email,
     send_verification_email,
     send_password_reset_email,
     decode_email_token,
@@ -27,6 +33,7 @@ from app.services.email_service import (
 from app.utils.security import hash_password, verify_password, get_current_user, create_mfa_pending_token
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
+logger = logging.getLogger("trustguard.auth")
 
 
 # ── Schemas ───────────────────────────────────────────────────────────────────
@@ -273,13 +280,17 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
     mfa_required = assessment["decision"] == "mfa"
     if mfa_required:
         token = create_mfa_pending_token(user.username)
+        pending_jti = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])["jti"]
+        if not _verified_enrollment(db, user.id):
+            _send_login_code(user.email, _email_code(pending_jti))
     else:
         token = _create_token({"sub": user.username, "trust_score": score})
+        pending_jti = None
 
     import json as _json
     session = ActiveSession(
         user_id       = user.id,
-        token_jti     = None,
+        token_jti     = pending_jti,
         trust_score   = float(score),
         risk_level    = assessment["risk_level"],
         ip_address    = ip,
@@ -360,6 +371,95 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
         session_terminated = False,
         access_policy      = _policies[assessment["decision"]],
         mfa_pending        = mfa_required,
+    )
+
+
+# ── Login MFA step ────────────────────────────────────────────────────────────
+
+class MfaVerifyRequest(BaseModel):
+    code: str
+
+
+def _email_code(jti: str) -> str:
+    """6-digit code tied to one pending token, so nothing extra is stored."""
+    digest = hmac.new(settings.SECRET_KEY.encode(), f"mfa:{jti}".encode(), hashlib.sha256).digest()
+    return f"{int.from_bytes(digest[:4], 'big') % 1_000_000:06d}"
+
+
+def _verified_enrollment(db: Session, user_id: int):
+    return db.query(MFAEnrollment).filter(
+        MFAEnrollment.user_id == user_id, MFAEnrollment.is_verified == True,
+    ).first()
+
+
+def _send_login_code(to: str, code: str) -> None:
+    if not settings.RESEND_API_KEY and settings.DEBUG:
+        logger.warning("[DEV ONLY] login code for %s: %s", to, code)
+        return
+    if not settings.RESEND_API_KEY or not _send_email(
+            to, "Your TrustGuard login code", f"<p>Your code is <b>{code}</b>. It expires in 5 minutes.</p>"):
+        raise HTTPException(status_code=503, detail="Could not send your login code. Contact your administrator.")
+
+
+@router.post("/mfa-verify", response_model=TokenResponse)
+def mfa_verify(body: MfaVerifyRequest, request: Request, db: Session = Depends(get_db)):
+    """Exchange a pending token plus a correct code for a real access token."""
+    expired = HTTPException(status_code=401, detail="Verification expired. Please sign in again.")
+    auth = request.headers.get("authorization", "")
+    try:
+        claims = jwt.decode(auth[7:], settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
+    except jwt.PyJWTError:
+        raise expired
+    if claims.get("purpose") != "mfa_pending":
+        raise expired
+
+    user = db.query(User).filter(User.username == claims.get("sub")).first()
+    if not user or not user.is_active or getattr(user, "is_quarantined", False):
+        raise expired
+    cutoff = user.tokens_valid_after
+    if cutoff and claims["iat"] < int(cutoff.replace(tzinfo=cutoff.tzinfo or timezone.utc).timestamp()):
+        raise expired
+
+    # The pending session is consumed on success, so a token works only once.
+    session = db.query(ActiveSession).filter(
+        ActiveSession.user_id == user.id, ActiveSession.token_jti == claims.get("jti"),
+        ActiveSession.is_active == False,
+    ).first()
+    if not session:
+        raise expired
+
+    failures = db.query(AuditLog).filter(
+        AuditLog.user_id == user.id, AuditLog.event_type == "MFA_FAILED",
+        AuditLog.created_at >= datetime.now(timezone.utc) - timedelta(minutes=15),
+    ).count()
+    if failures >= 5:
+        raise HTTPException(status_code=429, detail="Too many wrong codes. Try again in 15 minutes.")
+
+    code = body.code.strip()
+    enrollment = _verified_enrollment(db, user.id)
+    if enrollment:
+        ok = verify_code(enrollment.totp_secret, code)
+    else:
+        ok = hmac.compare_digest(code.encode(), _email_code(claims["jti"]).encode())
+    if not ok:
+        db.add(AuditLog(user_id=user.id, event_type="MFA_FAILED", severity="warning",
+                        message="Wrong login verification code"))
+        db.commit()
+        raise HTTPException(status_code=401, detail="Wrong code")
+
+    score = 76                      # verified: counts as a trusted session from now on
+    session.is_active = True
+    session.trust_score = float(score)
+    session.risk_level = "Low"
+    session.token_jti = None
+    db.add(AuditLog(user_id=user.id, event_type="MFA_VERIFIED", severity="info",
+                    message="Login verification passed"))
+    db.commit()
+
+    return TokenResponse(
+        access_token=_create_token({"sub": user.username, "trust_score": score}),
+        token_type="bearer", username=user.username, trust_score=score, risk_level="Low",
+        anomaly_detected=False, session_terminated=False, access_policy="Verified",
     )
 
 

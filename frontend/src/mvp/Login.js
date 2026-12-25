@@ -1,7 +1,7 @@
 // mvp/Login.js — MVP login + register screen.
 
 import React, { useState, useRef } from "react";
-import { login, register, getUserProfile, submitBiometrics } from "../services/api";
+import { login, register, getUserProfile, submitBiometrics, verifyLoginCode } from "../services/api";
 import { createBiometricsCollector } from "./biometrics";
 
 function Shield() {
@@ -27,6 +27,8 @@ export default function Login({ onSuccess, onBack, initialMode = "login" }) {
   const [loading, setLoading]   = useState(false);
   const [error, setError]       = useState("");
   const [notice, setNotice]     = useState("");
+  const [pending, setPending]   = useState(""); // token waiting for a code
+  const [code, setCode]         = useState("");
   const bio = useRef(createBiometricsCollector());
 
   async function handleSubmit(e) {
@@ -38,7 +40,17 @@ export default function Login({ onSuccess, onBack, initialMode = "login" }) {
         setNotice("Account created. If email verification is enabled, verify before logging in.");
         setMode("login");
       } else {
-        const assessment = await login(username, password);
+        let assessment;
+        if (pending) {
+          assessment = await verifyLoginCode(pending, code);
+        } else {
+          assessment = await login(username, password);
+          if (assessment.mfa_pending) {
+            setPending(assessment.access_token);
+            setNotice("Enter the code from your authenticator app, or the one we emailed you.");
+            return;
+          }
+        }
         // Submit behavioral biometrics captured during the login (best-effort).
         if (bio.current.hasData()) {
           submitBiometrics(bio.current.payload()).catch(() => {});
@@ -93,11 +105,19 @@ export default function Login({ onSuccess, onBack, initialMode = "login" }) {
                    autoComplete={mode === "login" ? "current-password" : "new-password"} />
           </div>
 
+          {pending && (
+            <div className="fld">
+              <label>Verification code</label>
+              <input value={code} onChange={e => setCode(e.target.value)}
+                     inputMode="numeric" maxLength={6} required autoComplete="one-time-code" />
+            </div>
+          )}
+
           {error  && <div className="mvp-error">{error}</div>}
           {notice && <div className="mvp-banner mvp-banner--mfa">{notice}</div>}
 
           <button className="btn-primary" disabled={loading}>
-            {loading ? "Please wait…" : mode === "login" ? "Sign In →" : "Create Account →"}
+            {loading ? "Please wait…" : pending ? "Verify →" : mode === "login" ? "Sign In →" : "Create Account →"}
           </button>
         </form>
 

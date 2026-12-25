@@ -38,7 +38,19 @@ export async function login(username, password) {
   });
   const data = await handleResponse(res);
   // ✅ Persist the JWT so all subsequent authenticated calls work
-  if (data.access_token) TokenStore.set(data.access_token);
+  // A pending MFA token is not a login, so don't store it.
+  if (data.access_token && !data.mfa_pending) TokenStore.set(data.access_token);
+  return data;
+}
+
+export async function verifyLoginCode(pendingToken, code) {
+  const res = await fetch(`${BASE}/auth/mfa-verify`, {
+    method:  "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${pendingToken}` },
+    body:    JSON.stringify({ code }),
+  });
+  const data = await handleResponse(res);
+  TokenStore.set(data.access_token);
   return data;
 }
 
