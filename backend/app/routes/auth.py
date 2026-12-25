@@ -24,7 +24,7 @@ from app.services.email_service import (
     send_password_reset_email,
     decode_email_token,
 )
-from app.utils.security import hash_password, verify_password, get_current_user
+from app.utils.security import hash_password, verify_password, get_current_user, create_mfa_pending_token
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
@@ -76,6 +76,7 @@ class TokenResponse(BaseModel):
     anomaly_detected:   bool
     session_terminated: bool
     access_policy:      str
+    mfa_pending:        bool = False   # True when a TOTP/OTP step is required
 
 
 # ── Helper ────────────────────────────────────────────────────────────────────
@@ -267,7 +268,13 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
         db.rollback()
 
     # ── 5. Persist session + alerts + audit ──────────────────────────────────
-    token = _create_token({"sub": user.username, "trust_score": score})
+    # Task 10: when MFA is required, issue a short-lived pending token (no access).
+    # The session is created but marked inactive until mfa-verify completes.
+    mfa_required = assessment["decision"] == "mfa"
+    if mfa_required:
+        token = create_mfa_pending_token(user.username)
+    else:
+        token = _create_token({"sub": user.username, "trust_score": score})
 
     import json as _json
     session = ActiveSession(
@@ -281,7 +288,8 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
         anomaly_score = round(float(anomaly_score), 4),
         factors_json  = _json.dumps({"breakdown": assessment["breakdown"], "factors": assessment["factors"]}),
         anomaly_count = 1 if factors.anomaly else 0,
-        is_active     = not assessment["session_terminated"],
+        # Task 10: session is inactive until MFA is confirmed.
+        is_active     = not assessment["session_terminated"] and not mfa_required,
     )
     db.add(session)
 
@@ -351,6 +359,7 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
         anomaly_detected   = assessment["anomaly_detected"],
         session_terminated = False,
         access_policy      = _policies[assessment["decision"]],
+        mfa_pending        = mfa_required,
     )
 
 

@@ -35,11 +35,20 @@ def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -
     expire = now + (
         expires_delta or timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
     )
-    # PyJWT automatically handles 'exp' if it's a datetime object.
-    # 'iat' is required so we can revoke tokens issued before a cutoff (offboarding).
-    payload.update({"exp": expire, "iat": now, "jti": str(uuid.uuid4())})
+    payload.update({"exp": expire, "iat": now, "jti": str(uuid.uuid4()), "purpose": "access"})
+    return jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
 
-    # Note: PyJWT returns a string by default in modern versions
+
+def create_mfa_pending_token(username: str) -> str:
+    """Short-lived token (5 min) that only authorises /auth/mfa-verify."""
+    now = datetime.now(timezone.utc)
+    payload = {
+        "sub": username,
+        "purpose": "mfa_pending",
+        "exp": now + timedelta(minutes=5),
+        "iat": now,
+        "jti": str(uuid.uuid4()),
+    }
     return jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
 
 
@@ -79,6 +88,13 @@ def get_current_user(
     user = db.query(User).filter(User.username == username).first()
     if not user or not user.is_active:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found or inactive")
+
+    # Reject MFA-pending tokens — they may only be used at /auth/mfa-verify.
+    if claims.get("purpose") == "mfa_pending":
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="MFA verification required. Use POST /api/v1/auth/mfa-verify.",
+        )
 
     # ── Token revocation check (offboarding / logout-all) ─────────────────────
     # Reject tokens issued before the user's revocation cutoff.
