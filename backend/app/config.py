@@ -13,7 +13,7 @@ class Settings(BaseSettings):
     # ── Application ───────────────────────────────────────────────────────────
     APP_NAME: str = "TrustGuard AI"
     APP_VERSION: str = "2.0.0"
-    DEBUG: bool = True
+    DEBUG: bool = False
 
     # ── Database ──────────────────────────────────────────────────────────────
     DATABASE_URL: str = "postgresql+psycopg://trustguard_user:trustguard_pass@postgres:5432/trustguard_db"

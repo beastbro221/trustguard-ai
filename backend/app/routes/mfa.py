@@ -166,7 +166,7 @@ def disable_mfa(
     """Disable MFA for the current user — requires the current TOTP code as confirmation."""
     raise HTTPException(
         status_code=status.HTTP_405_METHOD_NOT_ALLOWED,
-        detail="Use DELETE /mfa/disable-confirm with your current TOTP code to disable MFA.",
+        detail="Use POST /mfa/disable-confirm with your current TOTP code to disable MFA.",
     )
 
 

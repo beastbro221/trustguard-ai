@@ -315,12 +315,7 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
     if assessment["decision"] == "terminate":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail={
-                "message": "Access denied — trust score too low",
-                "trust_score": score,
-                "risk_level": assessment["risk_level"],
-                "session_terminated": True,
-            },
+            detail=f"Access denied — trust score too low ({score}, {assessment['risk_level']} risk)",
         )
 
     _policies = {

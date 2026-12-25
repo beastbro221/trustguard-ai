@@ -93,34 +93,40 @@ def is_unusual_time(hour_utc: int) -> bool:
 
 # ── History lookups ───────────────────────────────────────────────────────────
 
+def _trusted_sessions(db: Session, user_id: int):
+    """Return a query for sessions that count as 'established trust' for this user.
+
+    Only sessions with trust_score > 75 (Low risk, fully allowed) are used as the
+    baseline.  Blocked or medium-risk sessions don't vouch for a device or country.
+    """
+    return db.query(ActiveSession).filter(
+        ActiveSession.user_id == user_id,
+        ActiveSession.trust_score > 75,
+    )
+
+
 def is_new_device(db: Session, user_id: int, device: str) -> bool:
     """
-    True if this device label has not been seen on a *trusted* (active) session.
+    True if this device has not appeared in any trusted (score > 75) session.
 
-    C4 fix: only sessions that completed successfully (is_active=True, trust_score>=50)
-    count as evidence that this device is known.  A session that was terminated
-    because the score was too low does not vouch for the device.
+    First-login exception: if the user has NO trusted sessions at all, every
+    attribute is treated as known — they have no baseline to compare against,
+    so we don't penalise them on their very first login.
     """
-    seen = db.query(ActiveSession).filter(
-        ActiveSession.user_id == user_id,
-        ActiveSession.device == device,
-        ActiveSession.is_active == True,
-        ActiveSession.trust_score >= 50,
-    ).first()
-    return seen is None
+    trusted = _trusted_sessions(db, user_id)
+    if trusted.first() is None:
+        return False   # first login — no baseline; don't penalise
+    return trusted.filter(ActiveSession.device == device).first() is None
 
 
 def is_new_country(db: Session, user_id: int, country: str) -> bool:
-    """True if this country has not been seen on a trusted session (ignoring Unknown)."""
-    if country in ("Unknown",):
+    """True if this country has not appeared in any trusted session (ignoring Unknown)."""
+    if country == "Unknown":
         return False
-    seen = db.query(ActiveSession).filter(
-        ActiveSession.user_id == user_id,
-        ActiveSession.country == country,
-        ActiveSession.is_active == True,
-        ActiveSession.trust_score >= 50,
-    ).first()
-    return seen is None
+    trusted = _trusted_sessions(db, user_id)
+    if trusted.first() is None:
+        return False   # first login — no baseline
+    return trusted.filter(ActiveSession.country == country).first() is None
 
 
 def client_ip(request) -> Optional[str]:
