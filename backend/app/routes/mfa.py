@@ -28,7 +28,13 @@ def enroll_mfa(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
-    """Generate MFA enrollment — returns secret + QR provisioning URI."""
+    """
+    Generate MFA enrollment — returns secret + QR provisioning URI.
+
+    If MFA is already verified, the caller must supply their current TOTP code
+    via /mfa/re-enroll-confirm to prevent a stolen token from silently replacing
+    the secret.  New enrollments (never verified) proceed without a code.
+    """
     existing = db.query(MFAEnrollment).filter(
         MFAEnrollment.user_id == current_user.id
     ).first()
@@ -36,7 +42,7 @@ def enroll_mfa(
     if existing and existing.is_verified:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="MFA is already enrolled and verified",
+            detail="MFA is already enrolled. Use POST /mfa/re-enroll-confirm with your current TOTP code to replace it.",
         )
 
     enrollment = generate_enrollment()
@@ -89,6 +95,51 @@ def verify_mfa(
     return {"verified": True, "message": "MFA verification successful"}
 
 
+class ReEnrollConfirmRequest(BaseModel):
+    current_code: str  # existing TOTP code to prove ownership
+
+
+@router.post("/re-enroll-confirm")
+def re_enroll_confirm(
+    body: ReEnrollConfirmRequest,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    """
+    Replace an existing verified TOTP secret.
+    Caller must prove ownership by supplying the current TOTP code first.
+    Returns a new provisioning URI to scan; must be confirmed via /mfa/verify.
+    """
+    existing = db.query(MFAEnrollment).filter(
+        MFAEnrollment.user_id == current_user.id
+    ).first()
+
+    if not existing or not existing.is_verified:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No verified MFA to replace. Use /mfa/enroll instead.",
+        )
+
+    if not verify_code(existing.totp_secret, body.current_code):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid current TOTP code",
+        )
+
+    from app.services.mfa import generate_enrollment as _gen_enroll
+    new_enrollment = _gen_enroll()
+    existing.totp_secret = new_enrollment["secret"]
+    existing.is_verified = False
+    existing.enrolled_at = datetime.now(timezone.utc)
+    db.commit()
+
+    return {
+        "provisioning_uri": new_enrollment["provisioning_uri"],
+        "qr_data": new_enrollment["qr_data"],
+        "message": "New secret generated. Scan the QR code and confirm with /mfa/verify.",
+    }
+
+
 @router.get("/status")
 def mfa_status(
     db: Session = Depends(get_db),
@@ -112,13 +163,36 @@ def disable_mfa(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
-    """Disable MFA for the current user."""
+    """Disable MFA for the current user — requires the current TOTP code as confirmation."""
+    raise HTTPException(
+        status_code=status.HTTP_405_METHOD_NOT_ALLOWED,
+        detail="Use DELETE /mfa/disable-confirm with your current TOTP code to disable MFA.",
+    )
+
+
+class DisableMfaRequest(BaseModel):
+    code: str  # current TOTP code or a backup code
+
+
+@router.post("/disable-confirm")
+def disable_mfa_confirmed(
+    body: DisableMfaRequest,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    """Disable MFA — caller must supply their current TOTP code to confirm."""
     enrollment = db.query(MFAEnrollment).filter(
         MFAEnrollment.user_id == current_user.id
     ).first()
 
     if not enrollment:
         raise HTTPException(status_code=404, detail="MFA not enrolled")
+
+    if not verify_code(enrollment.totp_secret, body.code):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid MFA code — provide your current TOTP code to confirm",
+        )
 
     db.delete(enrollment)
     db.commit()

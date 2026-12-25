@@ -85,8 +85,13 @@ class Settings(BaseSettings):
     USE_AWS_SECRETS: bool = False
     AWS_SECRETS_NAME: str = "trustguard/production"
 
+    # ── Demo seeding — NEVER enable in production ─────────────────────────────
+    # Set DEMO_SEED=true only in local dev / CI.  Absent or false → no demo accounts.
+    DEMO_SEED: bool = False
+
     class Config:
         env_file = ".env"
+        extra = "ignore"
 
 
 @lru_cache()
@@ -95,3 +100,11 @@ def get_settings() -> Settings:
 
 
 settings = get_settings()
+
+# C7: refuse to start with the well-known default key in non-debug / production.
+_DEFAULT_KEY = "trustguard-dev-secret-key-change-in-production"
+if not settings.DEBUG and settings.SECRET_KEY == _DEFAULT_KEY:
+    raise RuntimeError(
+        "SECRET_KEY is still the default development value. "
+        "Set a strong random key in your .env before running in production."
+    )

@@ -228,6 +228,7 @@ def invite_member(
     # Send invite email with JWT token
     token = send_invite_email(
         to=body.email,
+        org_id=org.id,
         org_name=org.name,
         inviter_name=current_user.username,
         role=body.role if body.role in ("admin", "member") else "member",
@@ -264,10 +265,14 @@ def accept_invite(
 
     email = claims.get("email")
     org_name = claims.get("org_name")
+    org_id = claims.get("org_id")
     role = claims.get("role", "member")
 
-    # Find the org
-    org = db.query(Organization).filter(Organization.name == org_name).first()
+    # Find the org by ID (the name in the token is display-only).
+    # Tokens without an org_id are from before this fix and are rejected.
+    if not org_id:
+        raise HTTPException(status_code=400, detail="Invite token is missing org_id — please request a new invite.")
+    org = db.query(Organization).filter(Organization.id == org_id).first()
     if not org:
         raise HTTPException(status_code=404, detail="Organization no longer exists.")
 

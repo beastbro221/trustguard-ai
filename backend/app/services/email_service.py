@@ -89,7 +89,7 @@ def send_verification_email(to: str, username: str) -> Optional[str]:
     return token if success else None
 
 
-def send_invite_email(to: str, org_name: str, inviter_name: str, role: str) -> Optional[str]:
+def send_invite_email(to: str, org_id: int, org_name: str, inviter_name: str, role: str) -> Optional[str]:
     """
     Send an organization invite with a time-expiring JWT link.
     Returns the invite token.
@@ -97,6 +97,7 @@ def send_invite_email(to: str, org_name: str, inviter_name: str, role: str) -> O
     token = _create_email_token({
         "type": "org_invite",
         "email": to,
+        "org_id": org_id,
         "org_name": org_name,
         "role": role,
     }, expires_hours=72)

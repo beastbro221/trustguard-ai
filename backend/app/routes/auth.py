@@ -311,10 +311,21 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
 
     db.commit()
 
+    # C3: refuse to issue a token when the trust engine decided to terminate the session.
+    if assessment["decision"] == "terminate":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "message": "Access denied — trust score too low",
+                "trust_score": score,
+                "risk_level": assessment["risk_level"],
+                "session_terminated": True,
+            },
+        )
+
     _policies = {
         "allow":     "Full access granted",
         "mfa":       "Step-up MFA required",
-        "terminate": "Access denied — session terminated",
     }
 
     return TokenResponse(
@@ -324,7 +335,7 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
         trust_score        = score,
         risk_level         = assessment["risk_level"],
         anomaly_detected   = assessment["anomaly_detected"],
-        session_terminated = assessment["session_terminated"],
+        session_terminated = False,
         access_policy      = _policies[assessment["decision"]],
     )
 
@@ -332,6 +343,9 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
 @router.post("/register", status_code=status.HTTP_201_CREATED)
 def register(payload: RegisterRequest, db: Session = Depends(get_db)):
     """Register a new user and send email verification."""
+    if len(payload.password) < 8:
+        raise HTTPException(status_code=400, detail="Password must be at least 8 characters.")
+
     if db.query(User).filter(
         (User.username == payload.username) | (User.email == payload.email)
     ).first():
@@ -416,25 +430,8 @@ def resend_verification(payload: LoginRequest, db: Session = Depends(get_db)):
 
 
 @router.get("/me")
-def get_me(token: str, db: Session = Depends(get_db)):
-    """Decode a token and return the user's profile."""
-    try:
-        claims   = jwt.decode(
-            token,
-            settings.SECRET_KEY,
-            algorithms=[settings.ALGORITHM]
-        )
-        username = claims.get("sub")
-    except jwt.PyJWTError:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or expired token",
-        )
-
-    user = db.query(User).filter(User.username == username).first()
-    if not user:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
-
+def get_me(user: User = Depends(get_current_user)):
+    """Return the signed-in user's profile (token comes from the Authorization header)."""
     return {
         "id":             user.id,
         "username":       user.username,
@@ -473,6 +470,9 @@ def signup(payload: SignupRequest, request: Request, db: Session = Depends(get_d
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="You must accept the Terms of Service to create an account.",
         )
+
+    if len(payload.password) < 8:
+        raise HTTPException(status_code=400, detail="Password must be at least 8 characters.")
 
     # Uniqueness checks
     if db.query(User).filter(
@@ -618,7 +618,7 @@ def reset_password(payload: ResetPasswordRequest, db: Session = Depends(get_db))
         raise HTTPException(status_code=404, detail="User not found.")
 
     # Token must match the one we stored (single active reset link)
-    if user.password_reset_token and user.password_reset_token != payload.token:
+    if user.password_reset_token != payload.token:
         raise HTTPException(status_code=400, detail="This reset link is no longer valid.")
 
     user.hashed_password = hash_password(payload.new_password)

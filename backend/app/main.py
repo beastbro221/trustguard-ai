@@ -177,9 +177,12 @@ def _reconcile_schema():
         logger.warning(f"⚠ Schema reconciliation skipped: {e}")
 
 
-# ── Seed demo data (idempotent — safe on existing databases) ──────────────────
+# ── Seed demo data (only when DEMO_SEED=true — never in production) ───────────
 def _seed_default_user():
-    """Ensure the demo accounts + workspace exist, even on a populated database."""
+    """Ensure the demo accounts + workspace exist. Skipped unless DEMO_SEED=true."""
+    if not settings.DEMO_SEED:
+        logger.info("Demo seeding skipped (DEMO_SEED is not true)")
+        return
     try:
         from app.services.seed import ensure_demo_data
         ensure_demo_data()
