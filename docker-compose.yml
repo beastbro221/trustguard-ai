@@ -27,8 +27,7 @@ services:
       POSTGRES_DB:       trustguard_db
     volumes:
       - postgres_data:/var/lib/postgresql/data
-    ports:
-      - "5432:5432"
+    # Port 5432 not published — only accessible within tg-net
     restart: unless-stopped
     networks:
       - tg-net
@@ -43,8 +42,7 @@ services:
     image: redis:7-alpine
     container_name: trustguard-redis
     command: redis-server --maxmemory 256mb --maxmemory-policy allkeys-lru
-    ports:
-      - "6379:6379"
+    # Port 6379 not published — only accessible within tg-net
     volumes:
       - redis_data:/data
     restart: unless-stopped
@@ -62,8 +60,7 @@ services:
       context:    ./backend
       dockerfile: Dockerfile
     container_name: trustguard-backend
-    ports:
-      - "8000:8000"
+    # Port 8000 not published — traffic must come through Caddy (ports 80/443)
     environment:
       DATABASE_URL: postgresql+psycopg://trustguard_user:trustguard_pass@postgres:5432/trustguard_db
       REDIS_URL:    redis://redis:6379/0

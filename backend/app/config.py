@@ -89,6 +89,11 @@ class Settings(BaseSettings):
     # Set DEMO_SEED=true only in local dev / CI.  Absent or false → no demo accounts.
     DEMO_SEED: bool = False
 
+    # ── Proxy / CDN trust ─────────────────────────────────────────────────────
+    # Set TRUST_CF_HEADER=true only when ALL traffic goes through Cloudflare.
+    # When false (default), the CF-IPCountry header is ignored.
+    TRUST_CF_HEADER: bool = False
+
     class Config:
         env_file = ".env"
         extra = "ignore"

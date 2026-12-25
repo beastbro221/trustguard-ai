@@ -63,11 +63,12 @@ def derive_country(ip: Optional[str], header_country: Optional[str] = None) -> s
     """
     Derive country from the request.
 
-    Prefers an explicit geo header (e.g. set by a CDN/proxy such as
-    CF-IPCountry). Falls back to a coarse heuristic for private/loopback
-    addresses, otherwise 'Unknown'.
+    Task 8: CF-IPCountry is only trusted when TRUST_CF_HEADER=true in config.
+    When false (default), header_country is ignored, preventing country spoofing.
+    Falls back to a private-IP heuristic, otherwise 'Unknown'.
     """
-    if header_country:
+    from app.config import settings as _s
+    if header_country and getattr(_s, "TRUST_CF_HEADER", False):
         return header_country.strip().upper()
 
     if not ip:
@@ -114,8 +115,13 @@ def is_new_country(db: Session, user_id: int, country: str) -> bool:
 
 
 def client_ip(request) -> Optional[str]:
-    """Best-effort client IP, honoring X-Forwarded-For from a proxy."""
-    xff = request.headers.get("x-forwarded-for")
-    if xff:
-        return xff.split(",")[0].strip()
+    """
+    Return the real client IP.
+
+    Task 8: X-Forwarded-For is NOT read here.  Instead, run uvicorn with
+    --proxy-headers and --forwarded-allow-ips set to the proxy's network
+    address (e.g. the Docker bridge subnet).  Uvicorn then rewrites
+    request.client.host to the forwarded value only when the request
+    arrives from a trusted proxy, so this function stays safe regardless.
+    """
     return request.client.host if request.client else None
