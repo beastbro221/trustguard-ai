@@ -22,8 +22,9 @@ from app.services.risk_engine import apply_anomaly_penalty, build_trust_response
 from app.services import mvp_trust
 from app.services import behavioral
 from app.services import threat_intel
-from app.models.mfa import MFAEnrollment
-from app.services.mfa import verify_code
+from app.models.mfa import MFAEnrollment, MFABackupCode
+from app.models.tenant_settings import TenantSettings
+from app.services.mfa import verify_code, verify_backup_code
 from app.services.email_service import (
     _send_email,
     send_verification_email,
@@ -274,6 +275,10 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
         # Never let device-registry issues poison the auth transaction.
         db.rollback()
 
+    # Workspace policy: "require MFA" upgrades an otherwise allowed login.
+    if assessment["decision"] == "allow" and _workspace_requires_mfa(db, user.id):
+        assessment["decision"] = "mfa"
+
     # ── 5. Persist session + alerts + audit ──────────────────────────────────
     # Task 10: when MFA is required, issue a short-lived pending token (no access).
     # The session is created but marked inactive until mfa-verify completes.
@@ -392,6 +397,25 @@ def _verified_enrollment(db: Session, user_id: int):
     ).first()
 
 
+def _workspace_requires_mfa(db: Session, user_id: int) -> bool:
+    """True if any workspace the user belongs to has "require MFA" switched on."""
+    return db.query(TenantSettings).join(
+        OrgMembership, OrgMembership.org_id == TenantSettings.org_id,
+    ).filter(OrgMembership.user_id == user_id, TenantSettings.require_mfa == True).first() is not None
+
+
+def _use_backup_code(db: Session, user_id: int, code: str) -> bool:
+    """Accept an unused recovery code and mark it used."""
+    for record in db.query(MFABackupCode).filter(
+        MFABackupCode.user_id == user_id, MFABackupCode.is_used == False,
+    ).all():
+        if verify_backup_code(record.code_hash, code):
+            record.is_used = True
+            record.used_at = datetime.now(timezone.utc)
+            return True
+    return False
+
+
 def _send_login_code(to: str, code: str) -> None:
     if not settings.RESEND_API_KEY and settings.DEBUG:
         logger.warning("[DEV ONLY] login code for %s: %s", to, code)
@@ -441,6 +465,7 @@ def mfa_verify(body: MfaVerifyRequest, request: Request, db: Session = Depends(g
         ok = verify_code(enrollment.totp_secret, code)
     else:
         ok = hmac.compare_digest(code.encode(), _email_code(claims["jti"]).encode())
+    ok = ok or _use_backup_code(db, user.id, code)
     if not ok:
         db.add(AuditLog(user_id=user.id, event_type="MFA_FAILED", severity="warning",
                         message="Wrong login verification code"))

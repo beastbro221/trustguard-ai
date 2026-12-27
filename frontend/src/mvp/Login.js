@@ -47,7 +47,7 @@ export default function Login({ onSuccess, onBack, initialMode = "login" }) {
           assessment = await login(username, password);
           if (assessment.mfa_pending) {
             setPending(assessment.access_token);
-            setNotice("Enter the code from your authenticator app, or the one we emailed you.");
+            setNotice("Enter your authenticator or emailed code. A backup code also works.");
             return;
           }
         }
@@ -109,7 +109,7 @@ export default function Login({ onSuccess, onBack, initialMode = "login" }) {
             <div className="fld">
               <label>Verification code</label>
               <input value={code} onChange={e => setCode(e.target.value)}
-                     inputMode="numeric" maxLength={6} required autoComplete="one-time-code" />
+                     maxLength={9} required autoComplete="one-time-code" />
             </div>
           )}
 

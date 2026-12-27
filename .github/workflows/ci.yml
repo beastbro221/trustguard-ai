@@ -72,7 +72,7 @@ jobs:
       - name: Run tests
         run: |
           cd backend
-          python -m pytest tests/ -v --tb=short 2>/dev/null || echo "No tests yet — add tests to backend/tests/"
+          python -m pytest tests/ -v --tb=short
 
       - name: Lint check
         run: |
@@ -96,7 +96,7 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
 
       - name: Install dependencies
-        run: cd frontend && npm install
+        run: cd frontend && npm ci
 
       - name: Run tests
         run: cd frontend && npm test -- --watchAll=false --passWithNoTests

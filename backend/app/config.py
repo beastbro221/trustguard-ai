@@ -108,8 +108,10 @@ settings = get_settings()
 
 # C7: refuse to start with the well-known default key in non-debug / production.
 _DEFAULT_KEY = "trustguard-dev-secret-key-change-in-production"
-if not settings.DEBUG and settings.SECRET_KEY == _DEFAULT_KEY:
+_key = settings.SECRET_KEY
+_WEAK_KEY = _key == _DEFAULT_KEY or _key.upper().startswith("CHANGE") or len(_key) < 32
+if not settings.DEBUG and _WEAK_KEY:
     raise RuntimeError(
-        "SECRET_KEY is still the default development value. "
+        "SECRET_KEY is a default, a placeholder or shorter than 32 characters. "
         "Set a strong random key in your .env before running in production."
     )
