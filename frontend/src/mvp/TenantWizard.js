@@ -3,6 +3,7 @@
 // Step 1 Company Details → 2 Verify Domain → 3 Security Policies →
 // 4 Invite Team → 5 Activate Workspace. Drives existing backend endpoints.
 
+import PasswordInput from "./PasswordInput";
 import React, { useState } from "react";
 import {
   signup, getDomainChallenge, verifyDomain,
@@ -126,7 +127,7 @@ export default function TenantWizard({ onComplete, onBack }) {
             <div className="fld"><label>Admin email</label>
               <input className="input-inline" style={{ width: "100%" }} type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="jane@acme.com" required /></div>
             <div className="fld"><label>Password</label>
-              <input className="input-inline" style={{ width: "100%" }} type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="At least 8 characters" required /></div>
+              <PasswordInput className="input-inline" style={{ width: "100%" }} value={password} onChange={e => setPassword(e.target.value)} placeholder="At least 8 characters" required /></div>
             <div className="fld"><label>Plan</label>
               <div className="wiz-plan-grid">
                 {PLANS.map(pl => (

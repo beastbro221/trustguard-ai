@@ -1,5 +1,6 @@
 // mvp/Login.js — MVP login + register screen.
 
+import PasswordInput from "./PasswordInput";
 import React, { useState, useRef } from "react";
 import { login, register, getUserProfile, submitBiometrics, verifyLoginCode } from "../services/api";
 import { createBiometricsCollector } from "./biometrics";
@@ -100,7 +101,7 @@ export default function Login({ onSuccess, onBack, initialMode = "login" }) {
 
           <div className="fld">
             <label>Password</label>
-            <input type="password" value={password} onChange={e => setPassword(e.target.value)}
+            <PasswordInput value={password} onChange={e => setPassword(e.target.value)}
                    placeholder="••••••••" required
                    autoComplete={mode === "login" ? "current-password" : "new-password"} />
           </div>

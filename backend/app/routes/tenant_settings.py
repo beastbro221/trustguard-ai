@@ -189,7 +189,7 @@ def simulate_policy(
     require_mfa = bool(s.require_mfa)
     if score < s.block_threshold:
         action = "terminate"
-    elif score < s.mfa_threshold or require_mfa:
+    elif score <= s.mfa_threshold or require_mfa:
         action = "mfa"
     else:
         action = "allow"

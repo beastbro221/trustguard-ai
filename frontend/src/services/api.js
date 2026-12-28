@@ -24,6 +24,11 @@ function authHeaders() {
 async function handleResponse(res) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
+    // An expired or ended sign-in: go back to the start instead of showing errors everywhere.
+    if (res.status === 401 && TokenStore.get() && !/\/auth\/(login|mfa-verify|change-password)/.test(res.url)) {
+      TokenStore.clear();
+      window.location.reload();
+    }
     const d = data.detail;
     const message = Array.isArray(d) ? d.map(e => e.msg).join(". ") : d?.message || d;
     throw new Error(message || `HTTP ${res.status}`);

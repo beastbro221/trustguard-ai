@@ -1,4 +1,5 @@
 // Screens reached from email links, plus "Forgot password".
+import PasswordInput from "./PasswordInput";
 import React, { useState } from "react";
 
 const BASE = (process.env.REACT_APP_API_URL || "") + "/api/v1/auth";
@@ -59,8 +60,11 @@ export default function AccountLinks({ path }) {
           {screen.fields.map(([name, label, type]) => (
             <div className="fld" key={name}>
               <label htmlFor={name}>{label}</label>
-              <input id={name} type={type} required value={values[name] || ""}
+              {type === "password"
+                ? <PasswordInput id={name} required value={values[name] || ""}
                      onChange={e => setValues({ ...values, [name]: e.target.value })} />
+                : <input id={name} type={type} required value={values[name] || ""}
+                     onChange={e => setValues({ ...values, [name]: e.target.value })} />}
             </div>
           ))}
           {message && <div className="mvp-banner mvp-banner--mfa">{message}</div>}

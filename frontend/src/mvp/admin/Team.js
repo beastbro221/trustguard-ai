@@ -1,5 +1,6 @@
 // mvp/admin/Team.js — Workspace members: invites + Kick/Revoke offboarding.
 
+import PasswordInput from "../PasswordInput";
 import React, { useEffect, useState } from "react";
 import { getOrgMembers, inviteOrgMember, offboardMember, createMember } from "../../services/api";
 
@@ -75,7 +76,7 @@ export default function Team({ orgId }) {
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
             <input className="input-inline" style={{ flex: 1, minWidth: 140 }} placeholder="username" value={nu} onChange={e => setNu(e.target.value)} required />
             <input className="input-inline" style={{ flex: 1, minWidth: 180 }} type="email" placeholder="email" value={ne} onChange={e => setNe(e.target.value)} required />
-            <input className="input-inline" style={{ flex: 1, minWidth: 140 }} type="password" placeholder="password" value={np} onChange={e => setNp(e.target.value)} required />
+            <PasswordInput className="input-inline" style={{ flex: 1, minWidth: 140 }} placeholder="password" value={np} onChange={e => setNp(e.target.value)} required />
           </div>
           <div style={{ display: "flex", gap: 10, marginTop: 10, alignItems: "center" }}>
             <label className="mvp-sub" style={{ margin: 0 }}>Platform role</label>

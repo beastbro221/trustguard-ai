@@ -1,5 +1,6 @@
 // mvp/employee/AccountSettings.js — Profile, password, preferences.
 
+import PasswordInput from "../PasswordInput";
 import React, { useEffect, useState } from "react";
 import { getUserProfile, changePassword } from "../../services/api";
 
@@ -48,13 +49,13 @@ export default function AccountSettings({ onPasswordChanged }) {
         {notice && <div className="notice-ok">{notice}</div>}
         <form onSubmit={submitPassword} style={{ maxWidth: 380 }}>
           <div className="fld"><label>Current password</label>
-            <input className="input-inline" style={{ width: "100%" }} type="password" value={cur}
+            <PasswordInput className="input-inline" style={{ width: "100%" }} value={cur}
                    onChange={e => setCur(e.target.value)} required /></div>
           <div className="fld"><label>New password</label>
-            <input className="input-inline" style={{ width: "100%" }} type="password" value={nw}
+            <PasswordInput className="input-inline" style={{ width: "100%" }} value={nw}
                    onChange={e => setNw(e.target.value)} required /></div>
           <div className="fld"><label>Confirm new password</label>
-            <input className="input-inline" style={{ width: "100%" }} type="password" value={cf}
+            <PasswordInput className="input-inline" style={{ width: "100%" }} value={cf}
                    onChange={e => setCf(e.target.value)} required /></div>
           <button className="admin-btn" disabled={busy}>{busy ? "Saving…" : "Update Password"}</button>
         </form>

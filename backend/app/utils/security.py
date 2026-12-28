@@ -122,6 +122,9 @@ def get_current_user(
     if jti and db.query(RevokedToken).filter(RevokedToken.jti == jti).first():
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="You are signed out. Please log in again.")
 
+    from app.services.policy import check_maintenance
+    check_maintenance(db, user)
+
     return user
 
 

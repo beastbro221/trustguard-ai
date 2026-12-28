@@ -91,6 +91,8 @@ def trust_distribution(db: Session = Depends(get_db), actor: User = _soc):
 @router.post("/users/{user_id}/force-mfa")
 def force_mfa(user_id: int, db: Session = Depends(get_db), actor: User = _soc):
     """Force step-up: terminate the target's sessions so they must re-authenticate."""
+    if user_id == actor.id:
+        raise HTTPException(status_code=400, detail="You cannot do this to your own account.")
     u = _ensure_in_workspace(db, actor, user_id)
     killed = 0
     for s in db.query(ActiveSession).filter(ActiveSession.user_id == u.id, ActiveSession.is_active == True).all():
@@ -105,6 +107,8 @@ def force_mfa(user_id: int, db: Session = Depends(get_db), actor: User = _soc):
 @router.post("/users/{user_id}/quarantine")
 def quarantine(user_id: int, db: Session = Depends(get_db), actor: User = _soc):
     """Isolate an identity into a low-trust sandbox and drop active sessions."""
+    if user_id == actor.id:
+        raise HTTPException(status_code=400, detail="You cannot do this to your own account.")
     u = _ensure_in_workspace(db, actor, user_id)
     u.is_quarantined = True
     killed = 0

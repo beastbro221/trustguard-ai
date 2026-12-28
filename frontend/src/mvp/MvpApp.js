@@ -38,7 +38,15 @@ export default function MvpApp() {
 }
 
 function Portal() {
-  const [session, setSession] = useState(null);
+  // Kept for this browser tab, so a refresh does not sign the person out.
+  const [session, setSession] = useState(() => {
+    try { return TokenStore.get() ? JSON.parse(sessionStorage.getItem("tg_session")) : null; }
+    catch { return null; }
+  });
+  useEffect(() => {
+    if (session) sessionStorage.setItem("tg_session", JSON.stringify(session));
+    else sessionStorage.removeItem("tg_session");
+  }, [session]);
   const [page, setPage]       = useState("dashboard");
   const [view, setView]       = useState("landing");      // landing | auth | wizard | legal
   const [authMode, setAuthMode] = useState("login");      // login | register

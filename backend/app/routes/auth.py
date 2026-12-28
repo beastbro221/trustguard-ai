@@ -21,6 +21,7 @@ from app.models.risk_event import RiskEvent
 from app.models.work_schedule import WorkSchedule
 from app.services.work_schedule import is_unusual_login
 from app.services.login_events import notify_login
+from app.services.policy import apply_workspace_policy, check_maintenance, check_signups_open
 from app.services.anomaly_model import is_anomalous_login, score_anomaly, LoginContext
 from app.services.risk_engine import apply_anomaly_penalty, build_trust_response
 from app.services import mvp_trust
@@ -191,6 +192,8 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
             detail="Email not verified. Please check your inbox for the verification link.",
         )
 
+    check_maintenance(db, user)
+
     # ── 2. Behavioral signals ────────────────────────────────────────────────
     now = datetime.now(timezone.utc)
     hour = now.hour
@@ -237,6 +240,7 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
         assessment["trust_score"] = score
         assessment["risk_level"] = mvp_trust.risk_level(score)
         assessment["decision"] = "terminate"
+        assessment["forced"] = True
         assessment["session_terminated"] = True
         assessment["breakdown"].append({"factor": "Quarantined by SOC", "penalty": -100})
 
@@ -284,6 +288,8 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
     except Exception:
         # Never let device-registry issues poison the auth transaction.
         db.rollback()
+
+    apply_workspace_policy(db, user.id, country, score, assessment)
 
     # Workspace policy: "require MFA" upgrades an otherwise allowed login.
     if assessment["decision"] == "allow" and _workspace_requires_mfa(db, user.id):
@@ -525,6 +531,7 @@ def logout(authorization: str = Header(default=""), db: Session = Depends(get_db
 @router.post("/register", status_code=status.HTTP_201_CREATED)
 def register(payload: RegisterRequest, db: Session = Depends(get_db)):
     """Register a new user and send email verification."""
+    check_signups_open(db)
     check_password(payload.password, payload.username)
 
     if db.query(User).filter(
@@ -646,6 +653,8 @@ def signup(payload: SignupRequest, request: Request, db: Session = Depends(get_d
 
     Everything in the DB is committed together — if any DB step fails, nothing persists.
     """
+    check_signups_open(db)
+
     if not payload.accept_tos:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
