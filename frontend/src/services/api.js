@@ -23,7 +23,11 @@ function authHeaders() {
 
 async function handleResponse(res) {
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.detail?.message || data.detail || `HTTP ${res.status}`);
+  if (!res.ok) {
+    const d = data.detail;
+    const message = Array.isArray(d) ? d.map(e => e.msg).join(". ") : d?.message || d;
+    throw new Error(message || `HTTP ${res.status}`);
+  }
   return data;
 }
 

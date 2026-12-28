@@ -54,6 +54,7 @@ def begin_registration(user_id: int, username: str, existing_cred_ids: list) -> 
         PublicKeyCredentialDescriptor,
         AuthenticatorSelectionCriteria,
         ResidentKeyRequirement,
+        UserVerificationRequirement,
     )
 
     exclude = [
@@ -70,7 +71,7 @@ def begin_registration(user_id: int, username: str, existing_cred_ids: list) -> 
         exclude_credentials=exclude,
         authenticator_selection=AuthenticatorSelectionCriteria(
             resident_key=ResidentKeyRequirement.PREFERRED,
-            user_verification="preferred",
+            user_verification=UserVerificationRequirement.PREFERRED,
         ),
     )
 
@@ -113,7 +114,7 @@ def finish_registration(credential: dict, expected_challenge_b64: str) -> dict:
 def begin_authentication(cred_ids: list) -> dict:
     """Generate authentication (assertion) options."""
     wa = _lib()
-    from webauthn.helpers.structs import PublicKeyCredentialDescriptor
+    from webauthn.helpers.structs import PublicKeyCredentialDescriptor, UserVerificationRequirement
 
     allow = [
         PublicKeyCredentialDescriptor(id=base64.urlsafe_b64decode(_pad(cid)))
@@ -122,7 +123,7 @@ def begin_authentication(cred_ids: list) -> dict:
     options = wa.generate_authentication_options(
         rp_id=settings.WEBAUTHN_RP_ID,
         allow_credentials=allow,
-        user_verification="preferred",
+        user_verification=UserVerificationRequirement.PREFERRED,
     )
     return {
         "options": json.loads(wa.options_to_json(options)),

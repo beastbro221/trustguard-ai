@@ -20,6 +20,7 @@ from app.models.organization import Organization, OrgMembership
 from app.models.risk_event import RiskEvent
 from app.models.work_schedule import WorkSchedule
 from app.services.work_schedule import is_unusual_login
+from app.services.login_events import notify_login
 from app.services.anomaly_model import is_anomalous_login, score_anomaly, LoginContext
 from app.services.risk_engine import apply_anomaly_penalty, build_trust_response
 from app.services import mvp_trust
@@ -367,6 +368,8 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
     db.commit()
 
     # C3: refuse to issue a token when the trust engine decided to terminate the session.
+    notify_login(db, user, score, assessment["decision"], factors.anomaly)
+
     if assessment["decision"] == "terminate":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
