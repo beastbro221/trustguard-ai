@@ -7,3 +7,13 @@ os.environ["SECRET_KEY"] = "test-only-key-0123456789-0123456789"
 os.environ["DEBUG"] = "true"
 os.environ["DEMO_SEED"] = "true"
 os.environ["RESEND_API_KEY"] = ""
+os.environ["PASSWORD_MIN_LENGTH"] = "8"
+
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def fixed_business_hours(monkeypatch):
+    """Scores must not depend on the time of day the tests happen to run."""
+    from app.services import behavioral
+    monkeypatch.setattr(behavioral, "is_unusual_time", lambda hour_utc: False)

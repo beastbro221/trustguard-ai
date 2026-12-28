@@ -261,9 +261,14 @@ def generate_report(
     current_user=Depends(get_current_user),
 ):
     """Generate a comprehensive compliance report."""
-    from app.services.audit_logger import get_recent_events
+    from app.models.organization import OrgMembership
+    from app.models.user import AuditLog
 
-    recent = get_recent_events(db, limit=100)
+    # Only events from the caller's own workspaces.
+    orgs = db.query(OrgMembership.org_id).filter(OrgMembership.user_id == current_user.id)
+    members = db.query(OrgMembership.user_id).filter(OrgMembership.org_id.in_(orgs))
+    recent = (db.query(AuditLog).filter(AuditLog.user_id.in_(members))
+              .order_by(AuditLog.created_at.desc()).limit(100).all())
 
     frameworks_summary = []
     total_controls = 0

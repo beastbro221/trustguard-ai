@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.database import get_db
 from app.models.user import User, UserRole
+from app.models.revoked_token import RevokedToken
 
 
 # ── Password hashing ──────────────────────────────────────────────────────────
@@ -89,6 +90,10 @@ def get_current_user(
     if not user or not user.is_active:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found or inactive")
 
+    # Tokens issued to connected apps are not logins to TrustGuard itself.
+    if claims.get("client_id") or claims.get("iss"):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token type")
+
     # Reject MFA-pending tokens — they may only be used at /auth/mfa-verify.
     if claims.get("purpose") == "mfa_pending":
         raise HTTPException(
@@ -112,6 +117,10 @@ def get_current_user(
                 )
         except (TypeError, ValueError):
             pass
+
+    jti = claims.get("jti")
+    if jti and db.query(RevokedToken).filter(RevokedToken.jti == jti).first():
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="You are signed out. Please log in again.")
 
     return user
 

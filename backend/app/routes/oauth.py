@@ -1,3 +1,4 @@
+from html import escape
 # routes/oauth.py — OAuth 2.0 Authorization Code + OIDC endpoints.
 #
 # Standard-compliant endpoints (works with any OAuth 2.0 / OIDC client library):
@@ -29,6 +30,7 @@ from app.config import settings
 from app.database import get_db
 from app.models.oauth_app import OAuthApp, OAuthCode
 from app.models.user import User
+from app.routes.auth import LoginRequest, complete_mfa, login
 from app.services.anomaly_model import is_anomalous_login
 from app.utils.security import verify_password
 
@@ -90,13 +92,14 @@ def authorize_get(
 
 
 @router.post("/authorize")
-async def authorize_post(
+def authorize_post(
     client_id:    str = Form(...),
     redirect_uri: str = Form(...),
     scope:        str = Form("openid"),
     state:        str = Form(""),
     username:     str = Form(...),
     password:     str = Form(...),
+    request:      Request = None,
     db: Session = Depends(get_db),
 ):
     """Process the login form, verify credentials, and redirect with an auth code."""
@@ -110,37 +113,61 @@ async def authorize_post(
     if not app or redirect_uri not in app.redirect_uris:
         return HTMLResponse(_error_page("Invalid client_id or redirect_uri."), status_code=400)
 
-    # Verify user credentials
+    # Same checks as the normal login: lockout, risk score, quarantine and MFA.
+    try:
+        result = login(LoginRequest(username=username, password=password), request, db)
+    except HTTPException as exc:
+        return _back_to_form(client_id, redirect_uri, scope, state, str(exc.detail))
+    if result.mfa_pending:
+        return HTMLResponse(_code_page(result.access_token, client_id, redirect_uri, scope, state))
+    return _issue_code(db, app, result.username, scope, redirect_uri, state)
+
+
+@router.post("/authorize/verify")
+def authorize_verify(
+    client_id:    str = Form(...),
+    redirect_uri: str = Form(...),
+    scope:        str = Form("openid"),
+    state:        str = Form(""),
+    pending:      str = Form(...),
+    code:         str = Form(...),
+    db: Session = Depends(get_db),
+):
+    app = _validate_client(db, client_id, redirect_uri)
+    if isinstance(app, HTMLResponse):
+        return app
+    try:
+        result = complete_mfa(db, pending, code)
+    except HTTPException as exc:
+        return _back_to_form(client_id, redirect_uri, scope, state, str(exc.detail))
+    return _issue_code(db, app, result.username, scope, redirect_uri, state)
+
+
+def _back_to_form(client_id, redirect_uri, scope, state, message):
+    params = urlencode({"client_id": client_id, "redirect_uri": redirect_uri,
+                        "scope": scope, "state": state, "error_msg": message})
+    return RedirectResponse(f"/oauth/authorize?{params}", status_code=303)
+
+
+def _issue_code(db, app, username, scope, redirect_uri, state):
     user = db.query(User).filter(User.username == username).first()
-    if not user or not _pwd.verify(password, user.hashed_password) or not user.is_active:
-        params = urlencode({
-            "client_id":    client_id,
-            "redirect_uri": redirect_uri,
-            "scope":        scope,
-            "state":        state,
-            "error_msg":    "Invalid username or password",
-        })
-        return RedirectResponse(f"/oauth/authorize?{params}", status_code=303)
-
-    # Issue authorization code (10-minute TTL, single-use)
-    code    = secrets.token_urlsafe(32)
-    expires = datetime.now(timezone.utc) + timedelta(minutes=10)
-
-    db.add(OAuthCode(
-        code         = code,
-        app_id       = app.id,
-        user_id      = user.id,
-        scope        = scope,
-        redirect_uri = redirect_uri,
-        state        = state or None,
-        expires_at   = expires,
-    ))
+    code = secrets.token_urlsafe(32)    # single use, 10 minutes
+    db.add(OAuthCode(code=code, app_id=app.id, user_id=user.id, scope=scope,
+                     redirect_uri=redirect_uri, state=state or None,
+                     expires_at=datetime.now(timezone.utc) + timedelta(minutes=10)))
     db.commit()
+    params = {"code": code, **({"state": state} if state else {})}
+    joiner = "&" if "?" in redirect_uri else "?"
+    return RedirectResponse(f"{redirect_uri}{joiner}{urlencode(params)}", status_code=302)
 
-    params = {"code": code}
-    if state:
-        params["state"] = state
-    return RedirectResponse(f"{redirect_uri}?{urlencode(params)}", status_code=302)
+
+def _code_page(pending, client_id, redirect_uri, scope, state) -> str:
+    fields = dict(pending=pending, client_id=client_id, redirect_uri=redirect_uri, scope=scope, state=state)
+    hidden = "".join(f'<input type="hidden" name="{k}" value="{escape(v)}">' for k, v in fields.items())
+    return ('<!DOCTYPE html><meta charset="utf-8"><title>Verification</title>'
+            '<form method="post" action="/oauth/authorize/verify">' + hidden +
+            '<p>Enter your authenticator, emailed or backup code.</p>'
+            '<input name="code" maxlength="9" required autofocus><button>Verify</button></form>')
 
 
 # ── Token Endpoint ────────────────────────────────────────────────────────────
@@ -370,6 +397,11 @@ def _login_page(app_name: str, client_id: str, redirect_uri: str,
         f'<span class="chip">{s.strip()}</span>'
         for s in scope.split()
     )
+    # Everything here can come from the address bar, so escape it.
+    app_name, client_id, redirect_uri, state = map(escape, (app_name, client_id, redirect_uri, state))
+    error_html = f'<div class="error-box">⚠ {escape(error)}</div>' if error else ""
+    scope_chips = "".join(f'<span class="chip">{escape(s)}</span>' for s in scope.split())
+    scope = escape(scope)
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -528,6 +560,7 @@ def _login_page(app_name: str, client_id: str, redirect_uri: str,
 
 
 def _error_page(message: str) -> str:
+    message = escape(message)
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>

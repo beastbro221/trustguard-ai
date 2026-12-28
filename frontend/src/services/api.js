@@ -34,7 +34,7 @@ export async function login(username, password) {
   const res  = await fetch(`${BASE}/auth/login`, {
     method:  "POST",
     headers: { "Content-Type": "application/json" },
-    body:    JSON.stringify({ username, password }),
+    body:    JSON.stringify({ username, password, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }),
   });
   const data = await handleResponse(res);
   // ✅ Persist the JWT so all subsequent authenticated calls work
@@ -779,4 +779,14 @@ export async function contactSales(body) {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
   });
   return handleResponse(res);
+}
+
+export async function getSchedules() {
+  return handleResponse(await fetch(`${BASE}/soc/schedules`, { headers: authHeaders() }));
+}
+
+export async function saveSchedule(userId, schedule) {
+  return handleResponse(await fetch(`${BASE}/soc/schedules/${userId}`, {
+    method: "PUT", headers: authHeaders(), body: JSON.stringify(schedule),
+  }));
 }

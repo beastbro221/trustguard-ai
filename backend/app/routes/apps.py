@@ -20,6 +20,7 @@
 import json
 import secrets
 import uuid
+from urllib.parse import urlparse
 from datetime import datetime, timezone, timedelta
 from typing import List, Optional
 
@@ -32,12 +33,12 @@ from sqlalchemy import func
 from app.database import get_db
 from app.models.oauth_app import OAuthApp, OAuthCode
 from app.models.user import User, UserRole
-from app.utils.security import get_current_user, require_role
+from app.utils.security import get_current_user, require_superadmin
 
 router = APIRouter(prefix="/apps", tags=["OAuth Applications"])
 
 _pwd        = CryptContext(schemes=["bcrypt"], deprecated="auto")
-_admin_dep  = Depends(require_role(UserRole.admin))
+_admin_dep  = Depends(require_superadmin)
 _auth_dep   = Depends(get_current_user)
 
 
@@ -69,7 +70,7 @@ def list_apps(
     Admin sees all apps; regular users see only their own.
     """
     q = db.query(OAuthApp)
-    if current_user.role != UserRole.admin:
+    if not current_user.is_superadmin:
         q = q.filter(OAuthApp.owner_id == current_user.id)
     apps = q.order_by(OAuthApp.created_at.desc()).all()
     return [_serialize(a) for a in apps]
@@ -88,6 +89,7 @@ def register_app(
     """
     if not body.redirect_uris:
         raise HTTPException(status_code=400, detail="At least one redirect_uri is required")
+    _check_redirects(body.redirect_uris)
 
     raw_secret = f"tgs_{secrets.token_urlsafe(32)}"
     client_id  = f"tg_{uuid.uuid4().hex[:24]}"
@@ -136,6 +138,9 @@ def update_app(
     _check_owner_or_admin(app, current_user)
     if body.name          is not None: app.name               = body.name.strip()
     if body.description   is not None: app.description        = body.description
+    if body.redirect_uris is not None:
+        _check_redirects(body.redirect_uris)
+        app.approval_status = "pending"   # changed addresses need a new review
     if body.redirect_uris is not None: app.redirect_uris_json = json.dumps(body.redirect_uris)
     if body.scopes        is not None: app.scopes             = body.scopes
     db.commit()
@@ -273,6 +278,14 @@ def get_app_analytics(
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
+def _check_redirects(uris: list) -> None:
+    for uri in uris:
+        parts = urlparse(uri.strip())
+        local = parts.scheme == "http" and parts.hostname in ("localhost", "127.0.0.1")
+        if not (local or (parts.scheme == "https" and parts.hostname)) or parts.fragment:
+            raise HTTPException(status_code=400, detail="Redirect addresses must use https.")
+
+
 def _get_or_404(db: Session, app_id: int) -> OAuthApp:
     app = db.query(OAuthApp).filter(OAuthApp.id == app_id).first()
     if not app:
@@ -281,7 +294,7 @@ def _get_or_404(db: Session, app_id: int) -> OAuthApp:
 
 
 def _check_owner_or_admin(app: OAuthApp, user: User):
-    if user.role != UserRole.admin and app.owner_id != user.id:
+    if not user.is_superadmin and app.owner_id != user.id:
         raise HTTPException(status_code=403, detail="Access denied")
 
 

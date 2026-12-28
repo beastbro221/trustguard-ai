@@ -6,6 +6,7 @@
 # Now backed by the TenantBranding database table instead of in-memory dict.
 
 import logging
+import re
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
 from pydantic import BaseModel
@@ -49,6 +50,27 @@ def _get_user_org_id(db: Session, user_id: int) -> Optional[int]:
         OrgMembership.user_id == user_id
     ).first()
     return membership.org_id if membership else None
+
+
+def _admin_org_id(db: Session, user_id: int) -> int:
+    """The caller's own workspace, only if they are its owner or admin."""
+    membership = db.query(OrgMembership).filter(
+        OrgMembership.user_id == user_id, OrgMembership.role.in_(["owner", "admin"]),
+    ).first()
+    if not membership:
+        raise HTTPException(status_code=403, detail="Workspace admin access required.")
+    return membership.org_id
+
+
+def _check_branding(values: dict) -> None:
+    if values.get("custom_css"):
+        raise HTTPException(status_code=400, detail="Custom CSS is disabled for security.")
+    for name, value in values.items():
+        if name.endswith("_color") and value and not re.fullmatch(r"#[0-9a-fA-F]{6}", value):
+            raise HTTPException(status_code=400, detail=f"{name} must look like #1a2b3c.")
+    logo = values.get("logo_url")
+    if logo and not logo.startswith("https://"):
+        raise HTTPException(status_code=400, detail="Logo link must start with https://")
 
 
 def _get_or_create_branding(db: Session, org_id: int) -> TenantBranding:
@@ -109,10 +131,8 @@ def update_branding(
     user=Depends(get_current_user),
 ):
     """Update whitelabel branding configuration in database."""
-    org_id = update.org_id or _get_user_org_id(db, user.id)
-
-    if not org_id:
-        raise HTTPException(status_code=404, detail="No organization found. Create one first.")
+    org_id = _admin_org_id(db, user.id)
+    _check_branding(update.model_dump(exclude_unset=True, exclude={"org_id"}))
 
     branding = _get_or_create_branding(db, org_id)
 
@@ -136,10 +156,7 @@ def reset_branding(
     user=Depends(get_current_user),
 ):
     """Reset branding to TrustGuard defaults."""
-    org_id = _get_user_org_id(db, user.id)
-
-    if not org_id:
-        return {"status": "reset", "config": TenantBranding.DEFAULTS}
+    org_id = _admin_org_id(db, user.id)
 
     branding = _get_or_create_branding(db, org_id)
 
@@ -159,12 +176,10 @@ async def upload_logo(
     user=Depends(get_current_user),
 ):
     """Upload a custom logo for the whitelabel login page."""
-    org_id = _get_user_org_id(db, user.id)
-    if not org_id:
-        raise HTTPException(status_code=404, detail="No organization found.")
+    org_id = _admin_org_id(db, user.id)
 
     # Validate file type
-    allowed_types = {"image/png", "image/jpeg", "image/svg+xml", "image/webp"}
+    allowed_types = {"image/png", "image/jpeg", "image/webp"}  # SVG can carry scripts
     if file.content_type not in allowed_types:
         raise HTTPException(
             status_code=400,

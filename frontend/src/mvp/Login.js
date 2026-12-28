@@ -105,6 +105,10 @@ export default function Login({ onSuccess, onBack, initialMode = "login" }) {
                    autoComplete={mode === "login" ? "current-password" : "new-password"} />
           </div>
 
+          {mode === "login" && !pending && (
+            <p className="login-hint"><a href="/forgot-password">Forgot password?</a></p>
+          )}
+
           {pending && (
             <div className="fld">
               <label>Verification code</label>
@@ -129,7 +133,7 @@ export default function Login({ onSuccess, onBack, initialMode = "login" }) {
           )}
         </div>
 
-        {mode === "login" && (
+        {mode === "login" && process.env.REACT_APP_SHOW_DEMO === "true" && (
           <p className="login-hint">
             Demo accounts (password <strong>password123</strong>):<br />
             <strong>admin</strong> · <strong>analyst</strong> · <strong>employee</strong>

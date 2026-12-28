@@ -13,11 +13,14 @@
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models.user import User, UserRole, ActiveSession, AuditLog
 from app.models.risk_event import RiskEvent
+from app.models.work_schedule import WorkSchedule
+from app.services.work_schedule import zone
 from app.services.audit_logger import log_event
 from app.utils.security import require_role
 from app.routes.mvp import _visible_user_ids
@@ -142,3 +145,43 @@ def false_positive(incident_id: int, db: Session = Depends(get_db), actor: User 
               severity="info", user_id=actor.id, extra={"incident_id": incident_id, "ml_feedback": True})
     db.commit()
     return {"message": "Marked as false positive and queued for ML baseline update."}
+
+
+# ── Work hours: the analyst decides what counts as an unusual login ──────────
+
+class ScheduleIn(BaseModel):
+    timezone: str
+    start_time: str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    end_time: str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+
+
+@router.get("/schedules")
+def list_schedules(db: Session = Depends(get_db), actor: User = _soc):
+    ids = _visible_user_ids(db, actor)
+    saved = {s.user_id: s for s in db.query(WorkSchedule).filter(WorkSchedule.user_id.in_(ids))}
+    return [{
+        "user_id": u.id, "username": u.username,
+        "timezone": getattr(saved.get(u.id), "timezone", None),
+        "start_time": getattr(saved.get(u.id), "start_time", None),
+        "end_time": getattr(saved.get(u.id), "end_time", None),
+    } for u in db.query(User).filter(User.id.in_(ids)).order_by(User.username)]
+
+
+@router.put("/schedules/{user_id}")
+def set_schedule(user_id: int, body: ScheduleIn, db: Session = Depends(get_db), actor: User = _soc):
+    if user_id not in _visible_user_ids(db, actor):
+        raise HTTPException(status_code=404, detail="User not found in your workspace")
+    if user_id == actor.id and actor.role != UserRole.admin:
+        raise HTTPException(status_code=403, detail="Ask an admin to set your own hours")
+    if not zone(body.timezone):
+        raise HTTPException(status_code=400, detail="Unknown timezone. Use a name like Asia/Kolkata")
+    if body.start_time == body.end_time:
+        raise HTTPException(status_code=400, detail="Start and end time must differ")
+    row = db.query(WorkSchedule).filter(WorkSchedule.user_id == user_id).first() or WorkSchedule(user_id=user_id)
+    row.timezone, row.start_time, row.end_time = body.timezone, body.start_time, body.end_time
+    row.set_by = actor.id
+    db.add(row)
+    db.add(AuditLog(user_id=user_id, event_type="SCHEDULE_CHANGED", severity="info",
+                    message=f"{actor.username} set hours {body.start_time}-{body.end_time} {body.timezone}"))
+    db.commit()
+    return {"message": "Saved"}

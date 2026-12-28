@@ -16,6 +16,7 @@ from app.models.user import User, ActiveSession
 from app.services.billing import get_plan, check_mau_limit, get_usage_summary
 from app.services.email_service import send_invite_email, decode_email_token
 from app.services.audit_logger import log_event
+from app.utils.passwords import check_password
 from app.utils.security import get_current_user, hash_password
 
 router = APIRouter(prefix="/orgs", tags=["Organizations"])
@@ -291,10 +292,11 @@ def accept_invite(
         if db.query(User).filter(User.username == body.username).first():
             raise HTTPException(status_code=409, detail="Username already taken.")
 
+        check_password(body.password, body.username or "")
         user = User(
             username=body.username,
             email=email,
-            hashed_password=hash_password(body.password),
+                        hashed_password=hash_password(body.password),
             email_verified=True,  # Invited users are pre-verified
         )
         db.add(user)
@@ -524,9 +526,10 @@ def create_member(
         raise HTTPException(status_code=409, detail="Username or email already taken")
 
     role_map = {"user": UserRole.user, "analyst": UserRole.analyst, "admin": UserRole.admin}
+    check_password(body.password, body.username or "")
     user = User(
         username=body.username, email=body.email,
-        hashed_password=hash_password(body.password),
+                hashed_password=hash_password(body.password),
         role=role_map.get(body.user_role, UserRole.user),
         is_active=True, email_verified=True,
     )

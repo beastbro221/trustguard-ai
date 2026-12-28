@@ -25,6 +25,7 @@ class Settings(BaseSettings):
 
     # ── Trust Engine ──────────────────────────────────────────────────────────
     INITIAL_TRUST_SCORE: int = 100
+    PASSWORD_MIN_LENGTH: int = 8
     SESSION_KILL_THRESHOLD: int = 30
     ANOMALY_PENALTY: int = 25
     SUSPICIOUS_PENALTY: int = 15

@@ -4,10 +4,11 @@
 import hashlib
 import hmac
 import logging
+import uuid
 from datetime import datetime, timedelta, timezone
 
 import jwt
-from fastapi import APIRouter, Depends, HTTPException, status, Query, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, status, Query, Request
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from typing import Optional
@@ -17,12 +18,15 @@ from app.database import get_db
 from app.models.user import User, UserRole, ActiveSession, AuditLog
 from app.models.organization import Organization, OrgMembership
 from app.models.risk_event import RiskEvent
+from app.models.work_schedule import WorkSchedule
+from app.services.work_schedule import is_unusual_login
 from app.services.anomaly_model import is_anomalous_login, score_anomaly, LoginContext
 from app.services.risk_engine import apply_anomaly_penalty, build_trust_response
 from app.services import mvp_trust
 from app.services import behavioral
 from app.services import threat_intel
 from app.models.mfa import MFAEnrollment, MFABackupCode
+from app.models.revoked_token import RevokedToken
 from app.models.tenant_settings import TenantSettings
 from app.services.mfa import verify_code, verify_backup_code
 from app.services.email_service import (
@@ -31,6 +35,7 @@ from app.services.email_service import (
     send_password_reset_email,
     decode_email_token,
 )
+from app.utils.passwords import check_password
 from app.utils.security import hash_password, verify_password, get_current_user, create_mfa_pending_token
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
@@ -42,6 +47,7 @@ logger = logging.getLogger("trustguard.auth")
 class LoginRequest(BaseModel):
     username: str
     password: str
+    timezone: Optional[str] = None   # the device's region, e.g. Asia/Kolkata
 
 
 class RegisterRequest(BaseModel):
@@ -93,6 +99,7 @@ def _create_token(data: dict) -> str:
     """Sign and return a JWT string using PyJWT."""
     payload = data.copy()
     now = datetime.now(timezone.utc)
+    payload["jti"] = str(uuid.uuid4())
     payload["iat"] = now
     payload["exp"] = now + timedelta(
         minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES
@@ -202,7 +209,9 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
         new_device   = behavioral.is_new_device(db, user.id, device),
         new_country  = behavioral.is_new_country(db, user.id, country),
         anomaly      = bool(anomaly_flag),
-        unusual_time = behavioral.is_unusual_time(hour),
+        unusual_time = is_unusual_login(
+            db.query(WorkSchedule).filter(WorkSchedule.user_id == user.id).first(),
+            now, payload.timezone),
     )
 
     # ── 4. Trust score + decision ────────────────────────────────────────────
@@ -290,7 +299,7 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
             _send_login_code(user.email, _email_code(pending_jti))
     else:
         token = _create_token({"sub": user.username, "trust_score": score})
-        pending_jti = None
+        pending_jti = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])["jti"]
 
     import json as _json
     session = ActiveSession(
@@ -326,6 +335,9 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
         db.add(RiskEvent(user_id=user.id, risk_type="new_country",
                          severity="medium", trust_score=score,
                          message=f"First login from country: {country}"))
+    if factors.unusual_time:
+        db.add(RiskEvent(user_id=user.id, risk_type="unusual_time", severity="medium", trust_score=score,
+                         message="Login outside the allowed work hours or region time"))
     if threat_hit:
         db.add(RiskEvent(user_id=user.id, risk_type="threat_intel",
                          severity="critical", trust_score=score,
@@ -428,10 +440,13 @@ def _send_login_code(to: str, code: str) -> None:
 @router.post("/mfa-verify", response_model=TokenResponse)
 def mfa_verify(body: MfaVerifyRequest, request: Request, db: Session = Depends(get_db)):
     """Exchange a pending token plus a correct code for a real access token."""
+    return complete_mfa(db, request.headers.get("authorization", "")[7:], body.code)
+
+
+def complete_mfa(db: Session, pending_token: str, submitted: str) -> TokenResponse:
     expired = HTTPException(status_code=401, detail="Verification expired. Please sign in again.")
-    auth = request.headers.get("authorization", "")
     try:
-        claims = jwt.decode(auth[7:], settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
+        claims = jwt.decode(pending_token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
     except jwt.PyJWTError:
         raise expired
     if claims.get("purpose") != "mfa_pending":
@@ -459,7 +474,7 @@ def mfa_verify(body: MfaVerifyRequest, request: Request, db: Session = Depends(g
     if failures >= 5:
         raise HTTPException(status_code=429, detail="Too many wrong codes. Try again in 15 minutes.")
 
-    code = body.code.strip()
+    code = submitted.strip()
     enrollment = _verified_enrollment(db, user.id)
     if enrollment:
         ok = verify_code(enrollment.totp_secret, code)
@@ -476,23 +491,38 @@ def mfa_verify(body: MfaVerifyRequest, request: Request, db: Session = Depends(g
     session.is_active = True
     session.trust_score = float(score)
     session.risk_level = "Low"
-    session.token_jti = None
+    access = _create_token({"sub": user.username, "trust_score": score})
+    session.token_jti = jwt.decode(access, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])["jti"]
     db.add(AuditLog(user_id=user.id, event_type="MFA_VERIFIED", severity="info",
                     message="Login verification passed"))
     db.commit()
 
     return TokenResponse(
-        access_token=_create_token({"sub": user.username, "trust_score": score}),
+        access_token=access,
         token_type="bearer", username=user.username, trust_score=score, risk_level="Low",
         anomaly_detected=False, session_terminated=False, access_policy="Verified",
     )
 
 
+@router.post("/logout")
+def logout(authorization: str = Header(default=""), db: Session = Depends(get_db),
+           current_user: User = Depends(get_current_user)):
+    """End this sign-in on the server, not only in the browser."""
+    claims = jwt.decode(authorization[7:], settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
+    jti = claims.get("jti")
+    if not jti:          # token from before this change: revoke everything
+        current_user.tokens_valid_after = datetime.now(timezone.utc) + timedelta(seconds=1)
+    else:
+        db.add(RevokedToken(jti=jti, expires_at=datetime.fromtimestamp(claims["exp"], timezone.utc)))
+        db.query(ActiveSession).filter(ActiveSession.token_jti == jti).update({"is_active": False})
+    db.commit()
+    return {"message": "Signed out"}
+
+
 @router.post("/register", status_code=status.HTTP_201_CREATED)
 def register(payload: RegisterRequest, db: Session = Depends(get_db)):
     """Register a new user and send email verification."""
-    if len(payload.password) < 8:
-        raise HTTPException(status_code=400, detail="Password must be at least 8 characters.")
+    check_password(payload.password, payload.username)
 
     if db.query(User).filter(
         (User.username == payload.username) | (User.email == payload.email)
@@ -619,8 +649,7 @@ def signup(payload: SignupRequest, request: Request, db: Session = Depends(get_d
             detail="You must accept the Terms of Service to create an account.",
         )
 
-    if len(payload.password) < 8:
-        raise HTTPException(status_code=400, detail="Password must be at least 8 characters.")
+    check_password(payload.password, payload.username)
 
     # Uniqueness checks
     if db.query(User).filter(
@@ -758,8 +787,7 @@ def reset_password(payload: ResetPasswordRequest, db: Session = Depends(get_db))
     if claims.get("type") != "password_reset":
         raise HTTPException(status_code=400, detail="Invalid token type.")
 
-    if len(payload.new_password) < 8:
-        raise HTTPException(status_code=400, detail="Password must be at least 8 characters.")
+    check_password(payload.new_password)
 
     user = db.query(User).filter(User.username == claims.get("sub")).first()
     if not user:
@@ -794,8 +822,7 @@ def change_password(
     """
     if not verify_password(payload.current_password, current_user.hashed_password):
         raise HTTPException(status_code=400, detail="Current password is incorrect.")
-    if len(payload.new_password) < 8:
-        raise HTTPException(status_code=400, detail="New password must be at least 8 characters.")
+    check_password(payload.new_password, current_user.username)
 
     current_user.hashed_password = hash_password(payload.new_password)
     current_user.tokens_valid_after = datetime.now(timezone.utc)

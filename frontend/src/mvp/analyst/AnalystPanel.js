@@ -5,6 +5,7 @@
 
 import React, { useState } from "react";
 import SocConsole from "./SocConsole";
+import WorkHours from "./WorkHours";
 import Incidents from "../admin/Incidents";
 import AIExplainability from "../admin/AIExplainability";
 import ThreatIntel from "../admin/ThreatIntel";
@@ -14,6 +15,7 @@ const TABS = [
   { id: "incidents", label: "Incident Triage" },
   { id: "forensics", label: "Forensics (Explainability)" },
   { id: "threat", label: "Threat Intel" },
+  { id: "hours", label: "Work Hours" },
 ];
 
 export default function AnalystPanel() {
@@ -26,6 +28,7 @@ export default function AnalystPanel() {
         ))}
       </div>
       {tab === "soc" && <SocConsole />}
+      {tab === "hours" && <WorkHours />}
       {tab === "incidents" && <Incidents />}
       {tab === "forensics" && <AIExplainability />}
       {tab === "threat" && <ThreatIntel />}

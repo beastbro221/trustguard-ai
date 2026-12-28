@@ -14,7 +14,8 @@ import AnalystPanel from "./analyst/AnalystPanel";
 import SuperAdminPortal from "./superadmin/SuperAdminPortal";
 import Legal from "./legal/Legal";
 import Alerts from "./Alerts";
-import { TokenStore } from "../services/api";
+import { TokenStore, logout } from "../services/api";
+import AccountLinks, { ACCOUNT_PATHS } from "./AccountLinks";
 import "./mvp.css";
 
 function Shield() {
@@ -32,6 +33,11 @@ function Shield() {
 }
 
 export default function MvpApp() {
+  const path = window.location.pathname;
+  return ACCOUNT_PATHS.includes(path) ? <AccountLinks path={path} /> : <Portal />;
+}
+
+function Portal() {
   const [session, setSession] = useState(null);
   const [page, setPage]       = useState("dashboard");
   const [view, setView]       = useState("landing");      // landing | auth | wizard | legal
@@ -50,7 +56,8 @@ export default function MvpApp() {
     document.head.appendChild(s);
   }, []);
 
-  function handleLogout() {
+  async function handleLogout() {
+    try { await logout(); } catch { /* sign out locally even if the server is unreachable */ }
     TokenStore.clear();
     setSession(null);
     setPage("dashboard");
