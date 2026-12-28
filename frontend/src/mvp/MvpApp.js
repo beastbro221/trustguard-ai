@@ -16,6 +16,7 @@ import Legal from "./legal/Legal";
 import Alerts from "./Alerts";
 import { TokenStore, logout } from "../services/api";
 import AccountLinks, { ACCOUNT_PATHS } from "./AccountLinks";
+import GeoWatch from "./GeoWatch";
 import "./mvp.css";
 
 function Shield() {
@@ -109,12 +110,19 @@ function Portal() {
   }
 
   const role = session.role;
+  const geoWatch = (
+    <GeoWatch onOutside={() => {
+      handleLogout();
+      window.alert("You left your work boundary and were signed out. Ask your analyst for permission.");
+    }} />
+  );
   const isSuperadmin = !!session.is_superadmin;
 
   // ── Employee portal (standard users) ──────────────────────────────────────
   if (role === "user") {
     return (
       <div className="mvp-root">
+        {geoWatch}
         <div className="mvp-topbar">
           <div className="mvp-brand"><Shield /> TrustGuard <span>AI</span></div>
           <div className="mvp-spacer" />
@@ -130,6 +138,7 @@ function Portal() {
   if (role === "analyst") {
     return (
       <div className="mvp-root">
+        {geoWatch}
         <div className="mvp-topbar">
           <div className="mvp-brand"><Shield /> TrustGuard <span>AI</span></div>
           <span className="mvp-user" style={{ marginLeft: 12, color: "#9b8cff" }}>SOC Analyst</span>
@@ -152,6 +161,7 @@ function Portal() {
 
   return (
     <div className="mvp-root">
+        {geoWatch}
       <div className="mvp-topbar">
         <div className="mvp-brand"><Shield /> TrustGuard <span>AI</span></div>
         <nav className="mvp-nav">

@@ -4,6 +4,8 @@
 // ── Configurable API base URL ─────────────────────────────────────────────────
 // In production (Vercel): set REACT_APP_API_URL=https://api.trustguard.ai
 // In Docker Compose: proxied via nginx, so "" (relative) works
+import { currentLocation } from "./geo";
+
 const BASE = (process.env.REACT_APP_API_URL || "") + "/api/v1";
 
 // ── Token management ──────────────────────────────────────────────────────────
@@ -40,11 +42,16 @@ async function handleResponse(res) {
 // ── Auth ──────────────────────────────────────────────────────────────────────
 
 export async function login(username, password) {
-  const res  = await fetch(`${BASE}/auth/login`, {
+  const send = location => fetch(`${BASE}/auth/login`, {
     method:  "POST",
     headers: { "Content-Type": "application/json" },
-    body:    JSON.stringify({ username, password, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }),
+    body:    JSON.stringify({ username, password, location, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }),
   });
+  let res = await send();
+  if (res.status === 428) {                 // this account has a work boundary
+    const location = await currentLocation();
+    if (location) res = await send(location);
+  }
   const data = await handleResponse(res);
   // ✅ Persist the JWT so all subsequent authenticated calls work
   // A pending MFA token is not a login, so don't store it.

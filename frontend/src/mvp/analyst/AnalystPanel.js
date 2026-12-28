@@ -6,6 +6,7 @@
 import React, { useState } from "react";
 import SocConsole from "./SocConsole";
 import WorkHours from "./WorkHours";
+import GeoFencing from "./GeoFencing";
 import Incidents from "../admin/Incidents";
 import AIExplainability from "../admin/AIExplainability";
 import ThreatIntel from "../admin/ThreatIntel";
@@ -16,6 +17,7 @@ const TABS = [
   { id: "forensics", label: "Forensics (Explainability)" },
   { id: "threat", label: "Threat Intel" },
   { id: "hours", label: "Work Hours" },
+  { id: "geo", label: "Geo-fencing" },
 ];
 
 export default function AnalystPanel() {
@@ -29,6 +31,7 @@ export default function AnalystPanel() {
       </div>
       {tab === "soc" && <SocConsole />}
       {tab === "hours" && <WorkHours />}
+      {tab === "geo" && <GeoFencing />}
       {tab === "incidents" && <Incidents />}
       {tab === "forensics" && <AIExplainability />}
       {tab === "threat" && <ThreatIntel />}

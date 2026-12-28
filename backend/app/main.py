@@ -32,6 +32,7 @@ from app.routes import incidents as incidents_router
 from app.routes import threat as threat_router
 from app.routes import reports as reports_router
 from app.routes import soc as soc_router
+from app.routes import geofence as geofence_router
 from app.routes import groups as groups_router
 from app.routes import public as public_router
 
@@ -236,6 +237,7 @@ except ImportError:
 
 # ── Routers ───────────────────────────────────────────────────────────────────
 app.include_router(auth.router,                     prefix="/api/v1")
+app.include_router(geofence_router.router,          prefix="/api/v1")
 app.include_router(risk.router,                     prefix="/api/v1")
 app.include_router(admin.router,                    prefix="/api/v1")
 app.include_router(apps_router.router,              prefix="/api/v1")

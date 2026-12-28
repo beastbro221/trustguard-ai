@@ -22,10 +22,12 @@ import Developers from "./Developers";
 import Billing from "./Billing";
 import Onboarding from "./Onboarding";
 import WorkHours from "../analyst/WorkHours";
+import GeoFencing from "../analyst/GeoFencing";
 
 const TABS = [
   { id: "onboarding", label: "Company Onboarding" },
   { id: "hours", label: "Work Hours" },
+  { id: "geo", label: "Geo-fencing" },
   { id: "overview", label: "Risk Overview" },
   { id: "graph",    label: "Trust Graph" },
   { id: "incidents", label: "Incidents" },
@@ -106,6 +108,7 @@ export default function AdminPortal() {
 
       {tab === "onboarding" && <Onboarding orgId={orgId} />}
       {tab === "hours" && <WorkHours />}
+      {tab === "geo" && <GeoFencing />}
       {tab === "overview" && <AdminDashboard />}
       {tab === "graph"    && <TrustGraph />}
       {tab === "incidents" && <Incidents />}

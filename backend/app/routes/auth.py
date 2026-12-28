@@ -21,6 +21,8 @@ from app.models.risk_event import RiskEvent
 from app.models.work_schedule import WorkSchedule
 from app.services.work_schedule import is_unusual_login
 from app.services.login_events import notify_login
+from app.services.geofence import allowed_here, raise_request
+from app.routes.geofence import Location
 from app.services.policy import apply_workspace_policy, check_maintenance, check_signups_open
 from app.services.anomaly_model import is_anomalous_login, score_anomaly, LoginContext
 from app.services.risk_engine import apply_anomaly_penalty, build_trust_response
@@ -50,6 +52,7 @@ class LoginRequest(BaseModel):
     username: str
     password: str
     timezone: Optional[str] = None   # the device's region, e.g. Asia/Kolkata
+    location: Optional[Location] = None   # only asked for when a boundary applies
 
 
 class RegisterRequest(BaseModel):
@@ -193,6 +196,15 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
         )
 
     check_maintenance(db, user)
+
+    # Geo-fence: people with a work boundary must be inside it or approved.
+    if not allowed_here(db, user.id, payload.location):
+        if payload.location is None:
+            raise HTTPException(status_code=428, detail="Allow location access to sign in.")
+        raise_request(db, user.id, payload.location)
+        db.commit()
+        raise HTTPException(status_code=403, detail="You are outside your work boundary. "
+                            "Ask your analyst for permission, then sign in again.")
 
     # ── 2. Behavioral signals ────────────────────────────────────────────────
     now = datetime.now(timezone.utc)
