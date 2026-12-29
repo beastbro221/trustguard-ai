@@ -7,9 +7,11 @@ import MySessions from "./MySessions";
 import MfaCenter from "./MfaCenter";
 import SecurityActivity from "./SecurityActivity";
 import AccountSettings from "./AccountSettings";
+import Attendance from "../Attendance";
 
 const TABS = [
   { id: "dashboard", label: "Dashboard" },
+  { id: "time",      label: "My Time" },
   { id: "devices",   label: "My Devices" },
   { id: "sessions",  label: "My Sessions" },
   { id: "mfa",       label: "MFA Center" },
@@ -29,6 +31,7 @@ export default function EmployeePortal({ onLogout }) {
       </div>
 
       {tab === "dashboard" && <EmployeeDashboard />}
+      {tab === "time"      && <Attendance />}
       {tab === "devices"   && <MyDevices />}
       {tab === "sessions"  && <MySessions onLoggedOut={onLogout} />}
       {tab === "mfa"       && <MfaCenter />}

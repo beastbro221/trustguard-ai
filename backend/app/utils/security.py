@@ -3,7 +3,7 @@ import jwt  # Changed from 'from jose import jwt'
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from fastapi import Depends, Header, HTTPException, status
+from fastapi import Request, Depends, Header, HTTPException, status
 # PyJWT uses specific exception classes
 from jwt.exceptions import InvalidTokenError 
 from passlib.context import CryptContext
@@ -80,6 +80,7 @@ def _extract_token(authorization: str = Header(default=None)) -> str:
 def get_current_user(
     token: str = Depends(_extract_token),
     db: Session = Depends(get_db),
+    request: Request = None,
 ) -> User:
     claims = decode_token(token)
     username: str = claims.get("sub")
@@ -124,6 +125,13 @@ def get_current_user(
 
     from app.services.policy import check_maintenance
     check_maintenance(db, user)
+
+    # Analysts investigate; they do not manage the company, its billing or integrations.
+    managed = ("/api/v1/orgs", "/api/v1/billing", "/api/v1/webhooks", "/api/v1/whitelabel", "/api/v1/apps")
+    if (request is not None and user.role == UserRole.analyst and not user.is_superadmin
+            and request.method not in ("GET", "HEAD", "OPTIONS")
+            and request.url.path.startswith(managed)):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only a company admin can do this.")
 
     return user
 
