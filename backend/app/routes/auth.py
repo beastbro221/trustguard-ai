@@ -117,6 +117,10 @@ def _create_token(data: dict) -> str:
 
 @router.post("/login", response_model=TokenResponse)
 def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)):
+    return _sign_in(payload, request, db)
+
+
+def _sign_in(payload: LoginRequest, request: Request, db: Session, passkey_user: Optional[User] = None):
     """
     Authenticate and run the MVP Zero-Trust assessment.
 
@@ -130,7 +134,8 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
 
     Login accepts the username field (the frontend may pass the email here).
     """
-    user = (
+    # passkey_user is set only after a passkey has been cryptographically verified.
+    user = passkey_user or (
         db.query(User)
         .filter((User.username == payload.username) | (User.email == payload.username))
         .first()
@@ -140,7 +145,7 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
     user_agent = request.headers.get("user-agent")
 
     # Task 6: per-account rate limit — 5 failures in 15 minutes → 429.
-    if user:
+    if user and not passkey_user:
         _window = datetime.now(timezone.utc) - timedelta(minutes=15)
         _recent_failures = (
             db.query(AuditLog)
@@ -158,7 +163,7 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
                 headers={"Retry-After": "900"},
             )
 
-    if not user or not verify_password(payload.password, user.hashed_password):
+    if not passkey_user and (not user or not verify_password(payload.password, user.hashed_password)):
         # ── Phase 3: failed-login threat detection ───────────────────────────
         from app.services import threat_detection
         threat_detection.record_failed_login(ip, payload.username)
@@ -310,6 +315,11 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
     # ── 5. Persist session + alerts + audit ──────────────────────────────────
     # Task 10: when MFA is required, issue a short-lived pending token (no access).
     # The session is created but marked inactive until mfa-verify completes.
+    # A verified passkey (device + fingerprint or PIN) already is the second factor.
+    if passkey_user and assessment["decision"] == "mfa":
+        score = max(score, 76)
+        assessment.update(decision="allow", trust_score=score, risk_level="Low")
+
     mfa_required = assessment["decision"] == "mfa"
     if mfa_required:
         token = create_mfa_pending_token(user.username)

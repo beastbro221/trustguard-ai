@@ -1,5 +1,6 @@
 // mvp/Login.js — MVP login + register screen.
 
+import { passkeyLogin } from "../services/passkey";
 import PasswordInput from "./PasswordInput";
 import React, { useState, useRef } from "react";
 import { login, register, getUserProfile, submitBiometrics, verifyLoginCode } from "../services/api";
@@ -31,6 +32,22 @@ export default function Login({ onSuccess, onBack, initialMode = "login" }) {
   const [pending, setPending]   = useState(""); // token waiting for a code
   const [code, setCode]         = useState("");
   const bio = useRef(createBiometricsCollector());
+
+  async function handlePasskey() {
+    setError(""); setNotice("");
+    if (!username.trim()) { setError("Type your username first, then use your passkey."); return; }
+    setLoading(true);
+    try {
+      const assessment = await passkeyLogin(username.trim());
+      let profile = {};
+      try { profile = await getUserProfile(); } catch (_) {}
+      onSuccess({ ...assessment, ...profile });
+    } catch (err) {
+      setError(err.message || "Passkey sign-in failed.");
+    } finally {
+      setLoading(false);
+    }
+  }
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -124,6 +141,12 @@ export default function Login({ onSuccess, onBack, initialMode = "login" }) {
           <button className="btn-primary" disabled={loading}>
             {loading ? "Please wait…" : pending ? "Verify →" : mode === "login" ? "Sign In →" : "Create Account →"}
           </button>
+          {mode === "login" && !pending && (
+            <button type="button" className="admin-btn admin-btn--ghost" disabled={loading}
+                    onClick={handlePasskey} style={{ width: "100%", marginTop: 10 }}>
+              Sign in with a passkey
+            </button>
+          )}
         </form>
 
         <div className="login-toggle">

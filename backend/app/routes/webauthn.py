@@ -8,14 +8,21 @@
 #   POST /api/v1/webauthn/authenticate/begin    — get assertion options
 #   POST /api/v1/webauthn/authenticate/complete — verify assertion (step-up)
 
+import base64
+import hashlib
+import hmac
 from datetime import datetime, timezone, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from typing import Optional
 
+from app.config import settings
 from app.database import get_db
+from app.models.user import AuditLog, User
+from app.routes.auth import LoginRequest, TokenResponse, _sign_in
+from app.routes.geofence import Location
 from app.models.mfa import WebAuthnCredential, WebAuthnChallenge
 from app.services import webauthn_service as wa
 from app.utils.security import get_current_user
@@ -217,3 +224,62 @@ def authenticate_complete(
     db.commit()
 
     return {"verified": True, "method": "webauthn"}
+
+
+# ── Passwordless sign-in ──────────────────────────────────────────────────────
+
+class LoginBegin(BaseModel):
+    username: str
+
+
+class LoginComplete(BaseModel):
+    username: str
+    credential: dict
+    timezone: Optional[str] = None
+    location: Optional[Location] = None
+
+
+def _account(db: Session, name: str):
+    return db.query(User).filter((User.username == name) | (User.email == name)).first()
+
+
+@router.post("/login/begin")
+def login_begin(body: LoginBegin, db: Session = Depends(get_db)):
+    _ensure_available()
+    user = _account(db, body.username)
+    ids = [c.credential_id for c in db.query(WebAuthnCredential).filter(
+        WebAuthnCredential.user_id == user.id)] if user else []
+    # Unknown names get a made-up key, so this does not reveal who has an account.
+    fake = base64.urlsafe_b64encode(hmac.new(
+        settings.SECRET_KEY.encode(), body.username.lower().encode(), hashlib.sha256).digest()).decode().rstrip("=")
+    result = wa.begin_authentication(ids or [fake], require_verification=True)
+    if ids:
+        _store_challenge(db, user.id, result["challenge"], "login")
+    return result["options"]
+
+
+@router.post("/login/complete", response_model=TokenResponse)
+def login_complete(body: LoginComplete, request: Request, db: Session = Depends(get_db)):
+    _ensure_available()
+    failed = HTTPException(status_code=401, detail="Passkey sign-in failed. Try again or use your password.")
+    user = _account(db, body.username)
+    cred = user and db.query(WebAuthnCredential).filter(
+        WebAuthnCredential.user_id == user.id,
+        WebAuthnCredential.credential_id == body.credential.get("id")).first()
+    if not cred:
+        raise failed
+    try:
+        challenge = _pop_challenge(db, user.id, "login")       # one use only
+        result = wa.finish_authentication(body.credential, challenge, cred.public_key,
+                                          cred.sign_count, require_verification=True)
+    except Exception:
+        db.add(AuditLog(user_id=user.id, event_type="PASSKEY_FAILED", severity="warning",
+                        message="Passkey verification failed"))
+        db.commit()
+        raise failed
+    cred.sign_count = result["new_sign_count"]
+    cred.last_used = datetime.now(timezone.utc)
+    db.commit()
+    # Same quarantine, geo-fence and risk checks as a password sign-in.
+    data = LoginRequest(username=user.username, password="", timezone=body.timezone, location=body.location)
+    return _sign_in(data, request, db, passkey_user=user)

@@ -111,7 +111,7 @@ def finish_registration(credential: dict, expected_challenge_b64: str) -> dict:
 
 # ── Authentication ────────────────────────────────────────────────────────────
 
-def begin_authentication(cred_ids: list) -> dict:
+def begin_authentication(cred_ids: list, require_verification: bool = False) -> dict:
     """Generate authentication (assertion) options."""
     wa = _lib()
     from webauthn.helpers.structs import PublicKeyCredentialDescriptor, UserVerificationRequirement
@@ -123,7 +123,8 @@ def begin_authentication(cred_ids: list) -> dict:
     options = wa.generate_authentication_options(
         rp_id=settings.WEBAUTHN_RP_ID,
         allow_credentials=allow,
-        user_verification=UserVerificationRequirement.PREFERRED,
+        user_verification=(UserVerificationRequirement.REQUIRED if require_verification
+                           else UserVerificationRequirement.PREFERRED),
     )
     return {
         "options": json.loads(wa.options_to_json(options)),
@@ -136,6 +137,7 @@ def finish_authentication(
     expected_challenge_b64: str,
     public_key_b64: str,
     current_sign_count: int,
+    require_verification: bool = False,
 ) -> dict:
     """Verify an assertion. Returns dict with new_sign_count."""
     wa = _lib()
@@ -147,6 +149,7 @@ def finish_authentication(
         expected_origin=settings.WEBAUTHN_ORIGIN,
         credential_public_key=base64.urlsafe_b64decode(_pad(public_key_b64)),
         credential_current_sign_count=current_sign_count,
+        require_user_verification=require_verification,
     )
     return {"new_sign_count": verification.new_sign_count}
 

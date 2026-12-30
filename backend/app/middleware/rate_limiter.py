@@ -142,7 +142,8 @@ def _get_window():
 # ── Sensitive endpoint rate limits ────────────────────────────────────────────
 
 _SENSITIVE_ENDPOINTS = {
-    "/api/v1/auth/login":    10,   # max 10 login attempts per minute
+    "/api/v1/auth/login":    10,
+    "/api/v1/webauthn/login/complete": 10,   # max 10 login attempts per minute
     "/api/v1/auth/register": 5,    # max 5 registrations per minute
     "/api/v1/mfa/verify":    10,   # max 10 MFA attempts per minute
     "/oauth/token":          20,   # max 20 token requests per minute
