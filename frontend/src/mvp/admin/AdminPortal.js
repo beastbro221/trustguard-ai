@@ -23,12 +23,17 @@ import Billing from "./Billing";
 import Onboarding from "./Onboarding";
 import WorkHours from "../analyst/WorkHours";
 import Attendance from "../Attendance";
+import { Sessions, Roles } from "../Access";
+import MfaCenter from "../employee/MfaCenter";
 import GeoFencing from "../analyst/GeoFencing";
 
 const TABS = [
   { id: "onboarding", label: "Company Onboarding" },
   { id: "hours", label: "Work Hours" },
   { id: "geo", label: "Geo-fencing" },
+  { id: "sessions", label: "Sessions" },
+  { id: "roles", label: "Roles" },
+  { id: "mysecurity", label: "My Sign-in Security" },
   { id: "attendance", label: "Attendance" },
   { id: "overview", label: "Risk Overview" },
   { id: "graph",    label: "Trust Graph" },
@@ -111,6 +116,9 @@ export default function AdminPortal() {
       {tab === "onboarding" && <Onboarding orgId={orgId} />}
       {tab === "hours" && <WorkHours />}
       {tab === "geo" && <GeoFencing />}
+      {tab === "sessions" && <Sessions />}
+      {tab === "roles" && <Roles />}
+      {tab === "mysecurity" && <MfaCenter />}
       {tab === "attendance" && <Attendance team />}
       {tab === "overview" && <AdminDashboard />}
       {tab === "graph"    && <TrustGraph />}

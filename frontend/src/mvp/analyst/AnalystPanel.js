@@ -7,6 +7,8 @@ import React, { useState } from "react";
 import SocConsole from "./SocConsole";
 import WorkHours from "./WorkHours";
 import Attendance from "../Attendance";
+import { Sessions } from "../Access";
+import MfaCenter from "../employee/MfaCenter";
 import GeoFencing from "./GeoFencing";
 import Incidents from "../admin/Incidents";
 import AIExplainability from "../admin/AIExplainability";
@@ -19,6 +21,8 @@ const TABS = [
   { id: "threat", label: "Threat Intel" },
   { id: "hours", label: "Work Hours" },
   { id: "geo", label: "Geo-fencing" },
+  { id: "sessions", label: "Sessions" },
+  { id: "mysecurity", label: "My Sign-in Security" },
   { id: "attendance", label: "Attendance" },
 ];
 
@@ -34,6 +38,8 @@ export default function AnalystPanel() {
       {tab === "soc" && <SocConsole />}
       {tab === "hours" && <WorkHours />}
       {tab === "geo" && <GeoFencing />}
+      {tab === "sessions" && <Sessions />}
+      {tab === "mysecurity" && <MfaCenter />}
       {tab === "attendance" && <Attendance team />}
       {tab === "incidents" && <Incidents />}
       {tab === "forensics" && <AIExplainability />}
