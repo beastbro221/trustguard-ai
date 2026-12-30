@@ -32,9 +32,10 @@ export default function Login({ onSuccess, onBack, initialMode = "login" }) {
   const [pending, setPending]   = useState(""); // token waiting for a code
   const [code, setCode]         = useState("");
   const bio = useRef(createBiometricsCollector());
+  const [methods, setMethods] = useState([]);   // second steps this account has
 
   async function handlePasskey() {
-    setError(""); setNotice("");
+    setError("");
     if (!username.trim()) { setError("Type your username first, then use your passkey."); return; }
     setLoading(true);
     try {
@@ -65,7 +66,16 @@ export default function Login({ onSuccess, onBack, initialMode = "login" }) {
           assessment = await login(username, password);
           if (assessment.mfa_pending) {
             setPending(assessment.access_token);
-            setNotice("Enter your authenticator or emailed code. A backup code also works.");
+            const ways = assessment.mfa_methods || [];
+            setMethods(ways);
+            if (ways.includes("passkey")) {
+              setNotice(ways.includes("totp") ? "Use your passkey, or enter your authenticator code."
+                                              : "Use your passkey to finish signing in.");
+              await handlePasskey();                    // ask for it straight away
+            } else {
+              setNotice(ways.includes("totp") ? "Enter your authenticator code. A backup code also works."
+                                              : "Enter the code we emailed you.");
+            }
             return;
           }
         }
@@ -141,7 +151,7 @@ export default function Login({ onSuccess, onBack, initialMode = "login" }) {
           <button className="btn-primary" disabled={loading}>
             {loading ? "Please wait…" : pending ? "Verify →" : mode === "login" ? "Sign In →" : "Create Account →"}
           </button>
-          {mode === "login" && !pending && (
+          {mode === "login" && (!pending || methods.includes("passkey")) && (
             <button type="button" className="admin-btn admin-btn--ghost" disabled={loading}
                     onClick={handlePasskey} style={{ width: "100%", marginTop: 10 }}>
               Sign in with a passkey

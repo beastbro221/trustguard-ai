@@ -26,6 +26,8 @@ class Settings(BaseSettings):
     # ── Trust Engine ──────────────────────────────────────────────────────────
     INITIAL_TRUST_SCORE: int = 100
     PASSWORD_MIN_LENGTH: int = 8
+    # Ask for an emailed code on risky logins when the user has set up no MFA.
+    STEP_UP_WITHOUT_MFA: bool = False
     SESSION_KILL_THRESHOLD: int = 30
     ANOMALY_PENALTY: int = 25
     SUSPICIOUS_PENALTY: int = 15

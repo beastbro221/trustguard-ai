@@ -29,7 +29,7 @@ from app.services.risk_engine import apply_anomaly_penalty, build_trust_response
 from app.services import mvp_trust
 from app.services import behavioral
 from app.services import threat_intel
-from app.models.mfa import MFAEnrollment, MFABackupCode
+from app.models.mfa import MFAEnrollment, MFABackupCode, WebAuthnCredential
 from app.models.revoked_token import RevokedToken
 from app.models.tenant_settings import TenantSettings
 from app.services.mfa import verify_code, verify_backup_code
@@ -95,6 +95,7 @@ class TokenResponse(BaseModel):
     anomaly_detected:   bool
     session_terminated: bool
     access_policy:      str
+    mfa_methods:        list = []     # "passkey", "totp" or "email"
     mfa_pending:        bool = False   # True when a TOTP/OTP step is required
 
 
@@ -320,11 +321,26 @@ def _sign_in(payload: LoginRequest, request: Request, db: Session, passkey_user:
         score = max(score, 76)
         assessment.update(decision="allow", trust_score=score, risk_level="Low")
 
+    # The second step follows what the person has set up.
+    methods = []
+    if not passkey_user and assessment["decision"] != "terminate":
+        if db.query(WebAuthnCredential).filter(WebAuthnCredential.user_id == user.id).first():
+            methods.append("passkey")
+        if _verified_enrollment(db, user.id):
+            methods.append("totp")
+        if methods:
+            assessment["decision"] = "mfa"                 # set up means always asked
+        elif assessment["decision"] == "mfa":
+            if settings.STEP_UP_WITHOUT_MFA or _workspace_requires_mfa(db, user.id):
+                methods.append("email")
+            else:
+                assessment["decision"] = "allow"           # nothing set up: do not ask
+
     mfa_required = assessment["decision"] == "mfa"
     if mfa_required:
         token = create_mfa_pending_token(user.username)
         pending_jti = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])["jti"]
-        if not _verified_enrollment(db, user.id):
+        if methods == ["email"]:
             _send_login_code(user.email, _email_code(pending_jti))
     else:
         token = _create_token({"sub": user.username, "trust_score": score})
@@ -419,6 +435,7 @@ def _sign_in(payload: LoginRequest, request: Request, db: Session, passkey_user:
         session_terminated = False,
         access_policy      = _policies[assessment["decision"]],
         mfa_pending        = mfa_required,
+        mfa_methods        = methods if mfa_required else [],
     )
 
 
@@ -509,6 +526,8 @@ def complete_mfa(db: Session, pending_token: str, submitted: str) -> TokenRespon
     enrollment = _verified_enrollment(db, user.id)
     if enrollment:
         ok = verify_code(enrollment.totp_secret, code)
+    elif db.query(WebAuthnCredential).filter(WebAuthnCredential.user_id == user.id).first():
+        ok = False                       # passkey accounts: no emailed code, only backup codes
     else:
         ok = hmac.compare_digest(code.encode(), _email_code(claims["jti"]).encode())
     ok = ok or _use_backup_code(db, user.id, code)

@@ -89,3 +89,28 @@ def test_register_then_sign_in_without_password():
         db.query(User).filter_by(username="keyuser").one().is_quarantined = True
         db.commit()
     assert sign_in()[1].status_code == 403
+
+
+def test_second_step_follows_what_is_set_up(monkeypatch):
+    monkeypatch.setattr(settings, "STEP_UP_WITHOUT_MFA", False)     # the real default
+    here = TestClient(app, client=("203.0.113.71", 5000))
+    created = here.post("/api/v1/auth/signup", json={
+        "username": "plain", "email": "plain@example.com", "password": "eight8ch",
+        "org_name": "Plain Co", "accept_tos": True}).json()
+    headers = {"Authorization": f"Bearer {created['access_token']}"}
+
+    def password_login(agent):
+        return here.post("/api/v1/auth/login", headers={"user-agent": agent},
+                         json={"username": "plain", "password": "eight8ch"}).json()
+
+    password_login("Chrome Windows")
+    assert not password_login("Firefox Linux")["mfa_pending"]        # new device, nothing set up
+
+    options = here.post("/api/v1/webauthn/register/begin", headers=headers).json()
+    passkey = SoftwarePasskey()
+    assert here.post("/api/v1/webauthn/register/complete", headers=headers,
+                     json={"credential": passkey.register(options["challenge"])}).status_code == 200
+    asked = password_login("Chrome Windows")
+    assert asked["mfa_pending"] and asked["mfa_methods"] == ["passkey"]
+    blocked = {"Authorization": f"Bearer {asked['access_token']}"}
+    assert here.get("/api/v1/user/profile", headers=blocked).status_code == 401
