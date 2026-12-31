@@ -26,6 +26,7 @@ import Attendance from "../Attendance";
 import { Sessions, Roles } from "../Access";
 import MfaCenter from "../employee/MfaCenter";
 import AccessRules from "./AccessRules";
+import DirectorySync from "./DirectorySync";
 import GeoFencing from "../analyst/GeoFencing";
 
 const TABS = [
@@ -35,6 +36,7 @@ const TABS = [
   { id: "sessions", label: "Sessions" },
   { id: "roles", label: "Roles" },
   { id: "rules", label: "Access Rules" },
+  { id: "scim", label: "Directory Sync" },
   { id: "mysecurity", label: "My Sign-in Security" },
   { id: "attendance", label: "Attendance" },
   { id: "overview", label: "Risk Overview" },
@@ -121,6 +123,7 @@ export default function AdminPortal() {
       {tab === "sessions" && <Sessions />}
       {tab === "roles" && <Roles />}
       {tab === "rules" && <AccessRules />}
+      {tab === "scim" && <DirectorySync />}
       {tab === "mysecurity" && <MfaCenter />}
       {tab === "attendance" && <Attendance team />}
       {tab === "overview" && <AdminDashboard />}
