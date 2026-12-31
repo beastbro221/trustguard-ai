@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     # ── Trust Engine ──────────────────────────────────────────────────────────
     INITIAL_TRUST_SCORE: int = 100
     PASSWORD_MIN_LENGTH: int = 8
+    REQUIRE_EMAIL_VERIFICATION: bool = True
     # Single sign-on. Leave blank to keep it switched off.
     GOOGLE_CLIENT_ID: str = ""
     GOOGLE_CLIENT_SECRET: str = ""

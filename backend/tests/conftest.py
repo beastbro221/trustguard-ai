@@ -7,6 +7,7 @@ os.environ["SECRET_KEY"] = "test-only-key-0123456789-0123456789"
 os.environ["DEBUG"] = "true"
 os.environ["DEMO_SEED"] = "true"
 os.environ["RESEND_API_KEY"] = ""
+os.environ["REQUIRE_EMAIL_VERIFICATION"] = "false"   # tests that need it switch it on
 os.environ["STEP_UP_WITHOUT_MFA"] = "true"      # the older tests use emailed codes
 os.environ["PASSWORD_MIN_LENGTH"] = "8"
 

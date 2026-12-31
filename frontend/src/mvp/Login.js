@@ -1,6 +1,7 @@
 // mvp/Login.js — MVP login + register screen.
 
 import { passkeyLogin } from "../services/passkey";
+import { resendVerification } from "../services/verify";
 import { listProviders, startUrl, completeSso } from "../services/sso";
 import PasswordInput from "./PasswordInput";
 import React, { useState, useEffect, useRef } from "react";
@@ -92,6 +93,13 @@ export default function Login({ onSuccess, onBack, initialMode = "login" }) {
     })();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  async function resendLink() {
+    try {
+      const reply = await resendVerification(username, password);
+      setError(""); setNotice(reply.message);
+    } catch (err) { setError(err.message); }
+  }
+
   async function handleSubmit(e) {
     e.preventDefault();
     setError(""); setNotice(""); setLoading(true);
@@ -175,6 +183,11 @@ export default function Login({ onSuccess, onBack, initialMode = "login" }) {
           )}
 
           {error  && <div className="mvp-error">{error}</div>}
+          {error.startsWith("Email not verified") && (
+            <button type="button" className="admin-btn admin-btn--ghost" onClick={resendLink}>
+              Send the verification link again
+            </button>
+          )}
           {notice && <div className="mvp-banner mvp-banner--mfa">{notice}</div>}
 
           <button className="btn-primary" disabled={loading}>

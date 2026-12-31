@@ -91,6 +91,10 @@ def get_current_user(
     if not user or not user.is_active:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found or inactive")
 
+    # Email links (reset, verify) carry a "type". They must never work as a login.
+    if claims.get("type"):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token type")
+
     # Tokens issued to connected apps are not logins to TrustGuard itself.
     if claims.get("client_id") or claims.get("iss"):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token type")

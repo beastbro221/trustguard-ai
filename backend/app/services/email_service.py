@@ -4,6 +4,7 @@
 # Falls back to logging in development when RESEND_API_KEY is empty.
 
 import logging
+import re
 import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Optional
@@ -38,8 +39,12 @@ def _send_email(to: str, subject: str, html: str) -> bool:
     Falls back to logging in development mode.
     """
     if not settings.RESEND_API_KEY:
-        logger.info(f"[DEV EMAIL] To: {to} | Subject: {subject}")
-        logger.info(f"[DEV EMAIL] Body: {html[:500]}")
+        if not settings.DEBUG:
+            logger.error("Email not sent: RESEND_API_KEY is not set")
+            return False
+        # Local development only: show the link so you can click it.
+        link = re.search(r'href="([^"]+)"', html)
+        logger.warning("[DEV EMAIL] %s | %s | %s", to, subject, link.group(1) if link else html[:300])
         return True
 
     try:

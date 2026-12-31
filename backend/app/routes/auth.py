@@ -739,7 +739,7 @@ def signup(payload: SignupRequest, request: Request, db: Session = Depends(get_d
             email           = payload.email,
             hashed_password = hash_password(payload.password),
             role            = UserRole.admin,        # org owner is an admin
-            email_verified  = True,
+            email_verified  = not settings.REQUIRE_EMAIL_VERIFICATION,
             tos_accepted_at = now,                    # 3. legal consent
             tos_accepted_ip = client_ip,
             last_ip         = client_ip,
@@ -789,6 +789,14 @@ def signup(payload: SignupRequest, request: Request, db: Session = Depends(get_d
     except Exception as e:
         db.rollback()
         raise HTTPException(status_code=500, detail=f"Signup failed: {e}")
+
+    # The wizard can finish with this session; later sign-ins need a verified email.
+    if settings.REQUIRE_EMAIL_VERIFICATION:
+        link_token = send_verification_email(to=user.email, username=user.username)
+        if link_token:
+            user.email_verify_token = link_token
+            user.email_verify_expires = datetime.now(timezone.utc) + timedelta(hours=48)
+            db.commit()
 
     # Issue a session token so the onboarding wizard can continue authenticated.
     token = _create_token({"sub": user.username, "trust_score": settings.INITIAL_TRUST_SCORE})
