@@ -9,6 +9,7 @@ import WorkHours from "./WorkHours";
 import Attendance from "../Attendance";
 import { Sessions } from "../Access";
 import MfaCenter from "../employee/MfaCenter";
+import SecuritySummary from "../SecuritySummary";
 import GeoFencing from "./GeoFencing";
 import Incidents from "../admin/Incidents";
 import AIExplainability from "../admin/AIExplainability";
@@ -22,6 +23,7 @@ const TABS = [
   { id: "hours", label: "Work Hours" },
   { id: "geo", label: "Geo-fencing" },
   { id: "sessions", label: "Sessions" },
+  { id: "summary", label: "Security Summary" },
   { id: "mysecurity", label: "My Sign-in Security" },
   { id: "attendance", label: "Attendance" },
 ];
@@ -39,6 +41,7 @@ export default function AnalystPanel() {
       {tab === "hours" && <WorkHours />}
       {tab === "geo" && <GeoFencing />}
       {tab === "sessions" && <Sessions />}
+      {tab === "summary" && <SecuritySummary />}
       {tab === "mysecurity" && <MfaCenter />}
       {tab === "attendance" && <Attendance team />}
       {tab === "incidents" && <Incidents />}

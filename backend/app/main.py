@@ -38,6 +38,7 @@ from app.routes import access as access_router
 from app.routes import access_rules as access_rules_router
 from app.routes import sso as sso_router
 from app.routes import scim as scim_router
+from app.routes import summary as summary_router
 from app.routes import groups as groups_router
 from app.routes import public as public_router
 
@@ -243,6 +244,7 @@ except ImportError:
 # ── Routers ───────────────────────────────────────────────────────────────────
 app.include_router(auth.router,                     prefix="/api/v1")
 app.include_router(access_rules_router.router,      prefix="/api/v1")
+app.include_router(summary_router.router,           prefix="/api/v1")
 app.include_router(scim_router.router,              prefix="/api/v1")
 app.include_router(sso_router.router,               prefix="/api/v1")
 app.include_router(access_router.router,            prefix="/api/v1")
