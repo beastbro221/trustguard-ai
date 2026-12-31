@@ -1,8 +1,9 @@
 // mvp/Login.js — MVP login + register screen.
 
 import { passkeyLogin } from "../services/passkey";
+import { listProviders, startUrl, completeSso } from "../services/sso";
 import PasswordInput from "./PasswordInput";
-import React, { useState, useRef } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { login, register, getUserProfile, submitBiometrics, verifyLoginCode } from "../services/api";
 import { createBiometricsCollector } from "./biometrics";
 
@@ -50,6 +51,47 @@ export default function Login({ onSuccess, onBack, initialMode = "login" }) {
     }
   }
 
+  async function askSecondStep(assessment) {
+    setPending(assessment.access_token);
+    setUsername(assessment.username);
+    const ways = assessment.mfa_methods || [];
+    setMethods(ways);
+    if (ways.includes("passkey")) {
+      setNotice(ways.includes("totp") ? "Use your passkey, or enter your authenticator code."
+                                      : "Use your passkey to finish signing in.");
+    } else {
+      setNotice(ways.includes("totp") ? "Enter your authenticator code. A backup code also works."
+                                      : "Enter the code we emailed you.");
+    }
+    if (ways.includes("passkey")) {                 // ask for it straight away
+      try {
+        const done = await passkeyLogin(assessment.username);
+        let profile = {};
+        try { profile = await getUserProfile(); } catch (_) {}
+        onSuccess({ ...done, ...profile });
+      } catch (err) { setError(err.message); }
+    }
+  }
+
+  const [providers, setProviders] = useState([]);
+  useEffect(() => {
+    listProviders().then(setProviders);
+    const query = new URLSearchParams(window.location.search);
+    const ticket = query.get("sso");
+    if (query.get("sso_error")) setError(query.get("sso_error"));
+    if (ticket || query.get("sso_error")) window.history.replaceState({}, "", "/");
+    if (!ticket) return;
+    (async () => {
+      try {
+        const assessment = await completeSso(ticket);
+        if (assessment.mfa_pending) { await askSecondStep(assessment); return; }
+        let profile = {};
+        try { profile = await getUserProfile(); } catch (_) {}
+        onSuccess({ ...assessment, ...profile });
+      } catch (err) { setError(err.message); }
+    })();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   async function handleSubmit(e) {
     e.preventDefault();
     setError(""); setNotice(""); setLoading(true);
@@ -64,20 +106,7 @@ export default function Login({ onSuccess, onBack, initialMode = "login" }) {
           assessment = await verifyLoginCode(pending, code);
         } else {
           assessment = await login(username, password);
-          if (assessment.mfa_pending) {
-            setPending(assessment.access_token);
-            const ways = assessment.mfa_methods || [];
-            setMethods(ways);
-            if (ways.includes("passkey")) {
-              setNotice(ways.includes("totp") ? "Use your passkey, or enter your authenticator code."
-                                              : "Use your passkey to finish signing in.");
-              await handlePasskey();                    // ask for it straight away
-            } else {
-              setNotice(ways.includes("totp") ? "Enter your authenticator code. A backup code also works."
-                                              : "Enter the code we emailed you.");
-            }
-            return;
-          }
+          if (assessment.mfa_pending) { await askSecondStep(assessment); return; }
         }
         // Submit behavioral biometrics captured during the login (best-effort).
         if (bio.current.hasData()) {
@@ -151,6 +180,13 @@ export default function Login({ onSuccess, onBack, initialMode = "login" }) {
           <button className="btn-primary" disabled={loading}>
             {loading ? "Please wait…" : pending ? "Verify →" : mode === "login" ? "Sign In →" : "Create Account →"}
           </button>
+          {mode === "login" && !pending && providers.map(name => (
+            <a key={name} className="admin-btn admin-btn--ghost" href={startUrl(name)}
+               style={{ display: "block", textAlign: "center", marginTop: 10, textDecoration: "none" }}>
+              Sign in with {name === "google" ? "Google" : "Microsoft"}
+            </a>
+          ))}
+
           {mode === "login" && (!pending || methods.includes("passkey")) && (
             <button type="button" className="admin-btn admin-btn--ghost" disabled={loading}
                     onClick={handlePasskey} style={{ width: "100%", marginTop: 10 }}>

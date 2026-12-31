@@ -21,6 +21,7 @@ from app.models.risk_event import RiskEvent
 from app.models.work_schedule import WorkSchedule
 from app.services.work_schedule import is_unusual_login
 from app.services.login_events import notify_login
+from app.services.access_rules import apply_access_rules
 from app.services.geofence import allowed_here, raise_request
 from app.routes.geofence import Location
 from app.services.policy import apply_workspace_policy, check_maintenance, check_signups_open
@@ -121,7 +122,8 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
     return _sign_in(payload, request, db)
 
 
-def _sign_in(payload: LoginRequest, request: Request, db: Session, passkey_user: Optional[User] = None):
+def _sign_in(payload: LoginRequest, request: Request, db: Session, passkey_user: Optional[User] = None,
+             verified_user: Optional[User] = None):
     """
     Authenticate and run the MVP Zero-Trust assessment.
 
@@ -136,7 +138,9 @@ def _sign_in(payload: LoginRequest, request: Request, db: Session, passkey_user:
     Login accepts the username field (the frontend may pass the email here).
     """
     # passkey_user is set only after a passkey has been cryptographically verified.
-    user = passkey_user or (
+    # verified_user was proven by single sign-on; unlike a passkey it may still need MFA.
+    proven = passkey_user or verified_user
+    user = proven or (
         db.query(User)
         .filter((User.username == payload.username) | (User.email == payload.username))
         .first()
@@ -146,7 +150,7 @@ def _sign_in(payload: LoginRequest, request: Request, db: Session, passkey_user:
     user_agent = request.headers.get("user-agent")
 
     # Task 6: per-account rate limit — 5 failures in 15 minutes → 429.
-    if user and not passkey_user:
+    if user and not proven:
         _window = datetime.now(timezone.utc) - timedelta(minutes=15)
         _recent_failures = (
             db.query(AuditLog)
@@ -164,7 +168,7 @@ def _sign_in(payload: LoginRequest, request: Request, db: Session, passkey_user:
                 headers={"Retry-After": "900"},
             )
 
-    if not passkey_user and (not user or not verify_password(payload.password, user.hashed_password)):
+    if not proven and (not user or not verify_password(payload.password, user.hashed_password)):
         # ── Phase 3: failed-login threat detection ───────────────────────────
         from app.services import threat_detection
         threat_detection.record_failed_login(ip, payload.username)
@@ -308,6 +312,7 @@ def _sign_in(payload: LoginRequest, request: Request, db: Session, passkey_user:
         db.rollback()
 
     apply_workspace_policy(db, user.id, country, score, assessment)
+    rule_mfa = apply_access_rules(db, user, factors, country, assessment)
 
     # Workspace policy: "require MFA" upgrades an otherwise allowed login.
     if assessment["decision"] == "allow" and _workspace_requires_mfa(db, user.id):
@@ -331,7 +336,7 @@ def _sign_in(payload: LoginRequest, request: Request, db: Session, passkey_user:
         if methods:
             assessment["decision"] = "mfa"                 # set up means always asked
         elif assessment["decision"] == "mfa":
-            if settings.STEP_UP_WITHOUT_MFA or _workspace_requires_mfa(db, user.id):
+            if settings.STEP_UP_WITHOUT_MFA or rule_mfa or _workspace_requires_mfa(db, user.id):
                 methods.append("email")
             else:
                 assessment["decision"] = "allow"           # nothing set up: do not ask

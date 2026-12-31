@@ -49,7 +49,7 @@ function Portal() {
     else sessionStorage.removeItem("tg_session");
   }, [session]);
   const [page, setPage]       = useState("dashboard");
-  const [view, setView]       = useState("landing");      // landing | auth | wizard | legal
+  const [view, setView]       = useState(() => (/[?&]sso(_error)?=/.test(window.location.search) ? "auth" : "landing"));      // landing | auth | wizard | legal
   const [authMode, setAuthMode] = useState("login");      // login | register
   const [legalDoc, setLegalDoc] = useState("terms");
 
